@@ -2,6 +2,13 @@
 
 Native Kotlin + Jetpack Compose Android app for reviewing chess games on-device with Stockfish 19.
 
+## Download
+
+Grab the latest APK from the **[Releases page](https://github.com/satted56/chess-diary/releases/latest)** and open it on your phone.
+
+- Requires an **arm64** Android device running **Android 8.0 (API 26)** or newer.
+- On first install, allow "Install unknown apps" for your browser or file manager when prompted.
+
 ## What it does
 
 - Fetch recent chess.com games by username.
@@ -71,6 +78,10 @@ git push origin v1.0.0
 The workflow then builds the debug APK and attaches it as `chess-diary-v1.0.0-debug.apk` to a GitHub Release. APKs are also available from each workflow run's artifacts for 14 days.
 
 ## Install
+
+Easiest: download the APK from the Releases page and open it on the device.
+
+Or install the locally built APK over adb:
 
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
