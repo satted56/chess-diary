@@ -48,6 +48,9 @@ android {
             // Extract libstockfish.so into nativeLibraryDir so it can be executed
             // as a normal UCI process on every supported Android version.
             useLegacyPackaging = true
+            // Ship Stockfish only for ARM devices; the x86_64 build adds ~100 MB
+            // and is useless on phones.
+            excludes += "lib/x86_64/libstockfish.so"
         }
     }
 }

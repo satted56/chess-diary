@@ -39,7 +39,7 @@ class MoveFeedback(context: Context) {
     }
 
     fun onMoveMade() {
-        runCatching { soundPool.play(moveSoundId, 0.85f, 0.85f, 1, 0, 1f) }
+        runCatching { soundPool.play(moveSoundId, 0.6f, 0.6f, 1, 0, 1f) }
         runCatching {
             val v = vibrator ?: return@runCatching
             if (!v.hasVibrator()) return@runCatching
