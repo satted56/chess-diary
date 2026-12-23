@@ -12,6 +12,15 @@ captures/
 local.properties
 chess-diary/
 
+# Never commit packaged apps or signing material
+*.apk
+*.aab
+*.ap_
+*.apk.sha1
+*.keystore
+*.jks
+keystore.properties
+
 # IDE and OS files
 .idea/
 .DS_Store

@@ -57,6 +57,17 @@ On Termux, `aapt2` may need to be overridden on the command line:
 
 The real-engine tests are skipped automatically on non-arm64 runners; the rest of the unit tests run on the standard x86_64 GitHub runner.
 
+## Releases
+
+Build artifacts are never committed to Git (see `.gitignore`). To publish an installable APK, push a version tag:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The workflow then builds the debug APK and attaches it as `chess-diary-v1.0.0-debug.apk` to a GitHub Release. APKs are also available from each workflow run's artifacts for 14 days.
+
 ## Install
 
 ```bash
