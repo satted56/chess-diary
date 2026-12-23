@@ -31,6 +31,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,12 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.chessdiary.app.MoveFeedback
 import com.chessdiary.app.analysis.AnalysisCodec
 import com.chessdiary.app.analysis.AnalysisLogic
 import com.chessdiary.app.analysis.AnalysisResult
@@ -217,6 +220,11 @@ private fun ReviewContent(result: AnalysisResult) {
     val colors = CDTheme.colors
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val context = LocalContext.current
+    val moveFeedback = remember { MoveFeedback(context) }
+    DisposableEffect(moveFeedback) {
+        onDispose { moveFeedback.release() }
+    }
 
     var frameIndex by rememberSaveable(result.id) { mutableIntStateOf(0) }
     var perspective by rememberSaveable(result.id) {
@@ -249,7 +257,11 @@ private fun ReviewContent(result: AnalysisResult) {
     val moveRows = remember(result.moves) { buildMoveRows(result.moves) }
 
     fun jumpTo(ply: Int, scrollToTop: Boolean = false) {
-        frameIndex = ply.coerceIn(0, maxFrame)
+        val target = ply.coerceIn(0, maxFrame)
+        if (target != frameIndex) {
+            moveFeedback.onMoveMade()
+        }
+        frameIndex = target
         if (scrollToTop) {
             scope.launch { listState.animateScrollToItem(0) }
         }
