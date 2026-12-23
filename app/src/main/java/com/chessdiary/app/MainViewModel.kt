@@ -113,8 +113,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val analyzer = GameAnalyzer(engine)
     private val chessComClient = ChessComClient()
     private val moveFeedback = MoveFeedback(application)
+    private val haptics = HapticManager(application) { _hapticsEnabled.value }
 
-    private val _chessCom = MutableStateFlow(ChessComUiState())
+    private val _chessCom = MutableStateFlow(
+        ChessComUiState(username = prefs.getString(KEY_CHESS_COM_USER, "").orEmpty())
+    )
     val chessCom: StateFlow<ChessComUiState> = _chessCom.asStateFlow()
 
     private val _pgn = MutableStateFlow(PgnUiState())
@@ -128,6 +131,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _themeMode = MutableStateFlow(prefs.getString(KEY_THEME, "system") ?: "system")
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
+
+    private val _hapticsEnabled = MutableStateFlow(prefs.getBoolean(KEY_HAPTICS, true))
+    val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled.asStateFlow()
 
     val savedGames: StateFlow<List<SavedGameEntity>> = db.savedGameDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -144,15 +150,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _themeMode.value = next
     }
 
+    fun toggleHaptics() {
+        val next = !_hapticsEnabled.value
+        prefs.edit().putBoolean(KEY_HAPTICS, next).apply()
+        _hapticsEnabled.value = next
+        if (next) haptics.preview()
+    }
+
+    /** Called from the UI lifecycle observer when the app leaves the foreground. */
+    fun onAppBackground() {
+        haptics.pause()
+    }
+
+    /** Called from the UI lifecycle observer when the app returns. */
+    fun onAppForeground() {
+        haptics.resume()
+    }
+
     // ------------------------------------------------------------ chess.com
 
     fun onUsernameChange(value: String) {
+        prefs.edit().putString(KEY_CHESS_COM_USER, value).apply()
         _chessCom.update { it.copy(username = value, error = null) }
     }
 
     fun fetchChessCom() {
         if (_chessCom.value.loading) return
-        val username = _chessCom.value.username.trim().removePrefix("@").lowercase()
+        val entered = _chessCom.value.username.trim()
+        val username = entered.removePrefix("@").lowercase()
         if (username.isBlank()) {
             _chessCom.update { it.copy(error = "Enter a chess.com username.") }
             return
@@ -160,7 +185,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fetchJob?.cancel()
         fetchJob = viewModelScope.launch {
             _chessCom.update {
-                it.copy(username = username, loading = true, error = null, games = emptyList(), searched = false)
+                it.copy(loading = true, error = null, games = emptyList(), searched = false)
             }
             try {
                 val games = chessComClient.fetchRecentGames(username, GAME_LIMIT)
@@ -528,12 +553,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             total = total,
             message = "Starting Stockfish",
         )
+        haptics.startAnalysis()
         analysisJob?.cancel()
         analysisJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val thisJob = coroutineContext[Job]
             try {
                 val result: AnalysisResult = onEngine { activeEngine ->
                     analyzer.analyze(request, ANALYSIS_DEPTH) { current, count, message ->
+                        haptics.onProgress(current, count)
                         if (analysisJob === thisJob) {
                             _analysisState.value = AnalysisState.Running(
                                 title = request.title,
@@ -564,11 +591,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.IO) { db.savedGameDao().upsert(entity) }
                 if (analysisJob === thisJob) {
                     _analysisState.value = AnalysisState.Completed(result.id)
+                    haptics.analysisFinished()
                 }
             } catch (ce: CancellationException) {
                 if (analysisJob === thisJob && _analysisState.value is AnalysisState.Running) {
                     _analysisState.value = AnalysisState.Idle
                 }
+                haptics.analysisStopped()
                 throw ce
             } catch (t: Throwable) {
                 if (analysisJob === thisJob) {
@@ -576,6 +605,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         title = request.title,
                         message = t.message ?: "Analysis failed.",
                     )
+                    haptics.analysisFailed()
                 }
             }
         }.also { it.start() }
@@ -586,6 +616,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _analysisState.value = AnalysisState.Idle
         }
         analysisJob?.cancel()
+        haptics.analysisStopped()
     }
 
     fun dismissAnalysisError() {
@@ -616,6 +647,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         analysisJob?.cancel()
         liveEvalJob?.cancel()
         moveFeedback.release()
+        haptics.release()
         engine.close()
         engineDispatcher.close()
         super.onCleared()
@@ -641,6 +673,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val LIVE_DEPTH = 12
         const val GAME_LIMIT = 12
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_HAPTICS = "haptics_enabled"
+        private const val KEY_CHESS_COM_USER = "chess_com_username"
         private val RESULTS = setOf("1-0", "0-1", "1/2-1/2")
     }
 }

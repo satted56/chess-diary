@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,6 +70,8 @@ fun HomeScreen(
     chessCom: ChessComUiState,
     pgn: PgnUiState,
     board: BoardState,
+    hapticsEnabled: Boolean,
+    onToggleHaptics: () -> Unit,
     onUsernameChange: (String) -> Unit,
     onFetchChessCom: () -> Unit,
     onAnalyzeChessCom: (FetchedGame) -> Unit,
@@ -135,6 +138,31 @@ fun HomeScreen(
                 onOpenBoard = onOpenBoard,
                 onAnalyzeBoard = onAnalyzeBoard,
             )
+        }
+
+        item {
+            OutlineCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Haptics",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = CDTheme.colors.text,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Subtle ticks while Stockfish analyses.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CDTheme.colors.muted,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = hapticsEnabled,
+                        onCheckedChange = { onToggleHaptics() },
+                    )
+                }
+            }
         }
     }
 }

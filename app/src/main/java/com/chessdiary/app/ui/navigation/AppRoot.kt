@@ -10,10 +10,14 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -50,7 +54,22 @@ fun ChessDiaryAppRoot(
     val pgn by viewModel.pgn.collectAsStateWithLifecycle()
     val board by viewModel.board.collectAsStateWithLifecycle()
     val analysisState by viewModel.analysisState.collectAsStateWithLifecycle()
+    val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
     val savedGames by viewModel.savedGames.collectAsStateWithLifecycle()
+
+    // Keep haptics silent while the app is in the background.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> viewModel.onAppBackground()
+                Lifecycle.Event.ON_START -> viewModel.onAppForeground()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(analysisState) {
         val state = analysisState
@@ -107,6 +126,8 @@ fun ChessDiaryAppRoot(
                     chessCom = chessCom,
                     pgn = pgn,
                     board = board,
+                    hapticsEnabled = hapticsEnabled,
+                    onToggleHaptics = viewModel::toggleHaptics,
                     onUsernameChange = viewModel::onUsernameChange,
                     onFetchChessCom = viewModel::fetchChessCom,
                     onAnalyzeChessCom = viewModel::analyzeChessCom,
