@@ -13,6 +13,7 @@ data class ParsedMove(
 data class ParsedGame(
     val initialBoard: ChessBoard,
     val moves: List<ParsedMove>,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 object PgnParser {
@@ -20,28 +21,28 @@ object PgnParser {
     fun parse(pgn: String): ParsedGame {
         val headers = parseHeaders(pgn)
         val startFen = headers["FEN"]?.takeIf { it.isNotBlank() } ?: ChessBoard.START_FEN
-        var board = ChessBoard.fromFen(startFen)
+        val initialBoard = ChessBoard.fromFen(startFen)
+        var board = initialBoard
         val moves = mutableListOf<ParsedMove>()
         val tokens = extractMainlineTokens(pgn)
 
         for (raw in tokens) {
             var token = raw.trim()
             if (token.isEmpty()) continue
-            if (token == "1-0" || token == "0-1" || token == "1/2-1/2" || token == "*") break
-            // Some PGN exports attach the move number to the SAN token (e.g. "1.e4").
+            if (isResultToken(token)) break
             token = token.replace(Regex("^\\d+\\.+"), "")
-            if (token.isEmpty() || token.matches(Regex("^\\.+$"))) continue
-            if (token.startsWith("$")) continue
-            if (token.equals("e.p.", ignoreCase = true) || token.equals("e.p", ignoreCase = true)) continue
+            token = token.replace(Regex("^\\.+"), "")
+            if (token.isEmpty()) continue
+            val san = token.trimEnd('!', '?')
+            if (san.isEmpty()) continue
 
-            val move = board.parseSan(token)
+            val move = board.parseSan(san)
                 ?: throw IllegalArgumentException("Could not parse SAN move '$token' at ply ${moves.size + 1}")
             val before = board
             val after = board.applyMove(move)
-            val ply = moves.size + 1
             moves.add(
                 ParsedMove(
-                    ply = ply,
+                    ply = moves.size + 1,
                     moveNumber = before.fullmoveNumber,
                     side = if (before.sideToMove == 'w') "white" else "black",
                     san = before.san(move),
@@ -52,13 +53,19 @@ object PgnParser {
             )
             board = after
         }
-        return ParsedGame(ChessBoard.fromFen(startFen), moves)
+        return ParsedGame(initialBoard, moves, headers)
     }
 
+    private fun isResultToken(token: String): Boolean =
+        token == "1-0" || token == "0-1" || token == "1/2-1/2" || token == "1/2" || token == "*"
+
     private fun extractMainlineTokens(pgn: String): List<String> {
-        var text = pgn
+        var text = pgn.removePrefix("\uFEFF")
         // Strip header tags on their own lines.
         text = text.replace(Regex("(?m)^\\s*\\[[^\\]]*\\]\\s*$"), " ")
+        // Strip PGN escape lines and semicolon comments.
+        text = text.replace(Regex("(?m)^\\s*%.*$"), " ")
+        text = text.replace(Regex(";[^\\n]*"), " ")
         // Strip brace comments.
         text = text.replace(Regex("\\{[^}]*\\}", RegexOption.DOT_MATCHES_ALL), " ")
         // Strip recursive annotation variations, innermost first.
@@ -73,8 +80,8 @@ object PgnParser {
         for (raw in text.split(Regex("\\s+"))) {
             val token = raw.trim()
             if (token.isEmpty()) continue
-            // Handle "1.e4" or "12...Nf6" even when there is no space after the dot.
-            if (token.contains('.') && token.matches(Regex("^\\d+\\.+.*"))) {
+            // Handle "1.e4" or "12...Nf6" even when there is no space after the dots.
+            if (token.matches(Regex("^\\d+\\.+.*"))) {
                 val stripped = token.replace(Regex("^\\d+\\.+"), "")
                 if (stripped.isNotEmpty()) tokens.add(stripped)
             } else {
@@ -84,11 +91,13 @@ object PgnParser {
         return tokens
     }
 
-    private fun parseHeaders(pgn: String): Map<String, String> {
+    fun parseHeaders(pgn: String): Map<String, String> {
         val result = mutableMapOf<String, String>()
-        val regex = Regex("\\[(\\w+)\\s+\"(.*?)\"\\]")
+        val regex = Regex("\\[(\\w+)\\s+\"((?:\\\\.|[^\"\\\\])*)\"\\]")
         for (match in regex.findAll(pgn)) {
             result[match.groupValues[1]] = match.groupValues[2]
+                .replace("\\\"", "\"")
+                .replace("\\\\", "\\")
         }
         return result
     }

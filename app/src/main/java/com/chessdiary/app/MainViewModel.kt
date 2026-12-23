@@ -1,221 +1,643 @@
 package com.chessdiary.app
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
-import com.chessdiary.app.analysis.AnalysisScheduler
-import com.chessdiary.app.data.db.AppDatabase
-import com.chessdiary.app.data.db.GameEntity
-import com.chessdiary.app.data.db.MoveEntity
-import com.chessdiary.app.data.prefs.UserPrefs
-import com.chessdiary.app.sync.SyncWorker
+import com.chessdiary.app.analysis.AnalysisCodec
+import com.chessdiary.app.analysis.AnalysisLogic
+import com.chessdiary.app.analysis.AnalysisRequest
+import com.chessdiary.app.analysis.AnalysisResult
+import com.chessdiary.app.analysis.ChessBoard
+import com.chessdiary.app.analysis.ChessMove
+import com.chessdiary.app.analysis.GameAnalyzer
+import com.chessdiary.app.analysis.PgnBuilder
+import com.chessdiary.app.analysis.PgnParser
+import com.chessdiary.app.analysis.SIDE_BLACK
+import com.chessdiary.app.analysis.SIDE_WHITE
+import com.chessdiary.app.analysis.parseSquare
+import com.chessdiary.app.data.ChessComClient
+import com.chessdiary.app.data.FetchedGame
+import com.chessdiary.app.data.db.SavedGameEntity
+import com.chessdiary.app.engine.UciEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.Executors
 
-data class UiState(
-    val usernameInput: String = "",
-    val savedUsername: String? = null,
-    val isEditingUsername: Boolean = false,
-    val syncStatus: SyncStatus = SyncStatus.IDLE,
-    val syncMessage: String = "Connect your chess.com account to sync games.",
-    val lastSyncEpoch: Long? = null,
-    val games: List<GameEntity> = emptyList(),
-    val selectedGameId: String? = null,
-    val activeAnalysisGameId: String? = null,
-    val queuedGameIds: List<String> = emptyList(),
-    val selectedGameMoves: List<MoveEntity> = emptyList(),
+data class ChessComUiState(
+    val username: String = "",
+    val loading: Boolean = false,
+    val games: List<FetchedGame> = emptyList(),
+    val error: String? = null,
+    val searched: Boolean = false,
 )
 
-enum class SyncStatus { IDLE, SYNCING, ERROR, NOT_FOUND, UP_TO_DATE }
+data class PgnUiState(
+    val text: String = "",
+    val perspective: String = SIDE_WHITE,
+    val error: String? = null,
+)
+
+data class PromotionPrompt(
+    val from: Int,
+    val to: Int,
+    val moves: List<ChessMove>,
+)
+
+data class BoardEval(
+    val fen: String,
+    val evalText: String,
+    val winWhite: Double,
+    val bestMoveUci: String?,
+    val depth: Int,
+    val terminal: Boolean = false,
+)
+
+data class BoardState(
+    val moves: List<String> = emptyList(),
+    val sanMoves: List<String> = emptyList(),
+    val viewPly: Int = 0,
+    val board: ChessBoard = ChessBoard.fromFen(ChessBoard.START_FEN),
+    val flipped: Boolean = false,
+    val selected: Int? = null,
+    val targets: List<ChessMove> = emptyList(),
+    val promotion: PromotionPrompt? = null,
+    val liveEval: BoardEval? = null,
+    val evaluating: Boolean = false,
+    val error: String? = null,
+    val perspective: String = SIDE_WHITE,
+)
+
+sealed interface AnalysisState {
+    data object Idle : AnalysisState
+    data class Running(
+        val title: String,
+        val current: Int,
+        val total: Int,
+        val message: String,
+    ) : AnalysisState
+
+    data class Completed(val gameId: String) : AnalysisState
+    data class Failed(val title: String, val message: String) : AnalysisState
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val db = AppDatabase.get(application)
-    private val prefs = UserPrefs(application)
-    private val workManager = WorkManager.getInstance(application)
+    private val db = (application as ChessDiaryApp).database
+    private val prefs = application.getSharedPreferences("chess_diary_settings", Context.MODE_PRIVATE)
+    private val engine = UciEngine(File(application.applicationInfo.nativeLibraryDir, "libstockfish.so"))
+    private val engineDispatcher = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "chess-diary-stockfish").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+    private val analyzer = GameAnalyzer(engine)
+    private val chessComClient = ChessComClient()
 
-    private val usernameInput = MutableStateFlow("")
-    private val editing = MutableStateFlow(false)
-    private val selectedGameId = MutableStateFlow<String?>(null)
+    private val _chessCom = MutableStateFlow(ChessComUiState())
+    val chessCom: StateFlow<ChessComUiState> = _chessCom.asStateFlow()
 
-    private val workState: StateFlow<SyncStatus> =
-        workManager.getWorkInfosForUniqueWorkFlow(SyncWorker.UNIQUE_ONCE)
-            .map { infos -> infos.firstOrNull()?.toSyncStatus() ?: SyncStatus.IDLE }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SyncStatus.IDLE)
+    private val _pgn = MutableStateFlow(PgnUiState())
+    val pgn: StateFlow<PgnUiState> = _pgn.asStateFlow()
 
-    private val analysisWorkInfos: Flow<List<WorkInfo>> =
-        workManager.getWorkInfosByTagFlow(AnalysisScheduler.ANALYSIS_TAG)
+    private val _board = MutableStateFlow(BoardState())
+    val board: StateFlow<BoardState> = _board.asStateFlow()
 
-    private val selectedMovesFlow: Flow<List<MoveEntity>> =
-        combine(selectedGameId, db.gameDao().observeAll()) { selected, games ->
-            selected ?: games.firstOrNull()?.id
-        }.distinctUntilChanged().flatMapLatest { id ->
-            if (id == null) flowOf(emptyList()) else db.moveDao().observeForGame(id)
-        }
+    private val _analysisState = MutableStateFlow<AnalysisState>(AnalysisState.Idle)
+    val analysisState: StateFlow<AnalysisState> = _analysisState.asStateFlow()
 
-    val uiState: StateFlow<UiState> = combine(
-        usernameInput,
-        prefs.usernameFlow,
-        editing,
-        prefs.lastSyncMessageFlow,
-        prefs.lastSyncEpochFlow,
-        db.gameDao().observeAll(),
-        selectedGameId,
-        workState,
-        analysisWorkInfos,
-        selectedMovesFlow,
-    ) { values ->
-        val input = values[0] as String
-        val saved = values[1] as String?
-        val isEditing = values[2] as Boolean
-        val lastSyncMsg = values[3] as String?
-        val lastSyncEpoch = values[4] as Long?
-        @Suppress("UNCHECKED_CAST")
-        val games = values[5] as List<GameEntity>
-        val selected = values[6] as String?
-        val wState = values[7] as SyncStatus
-        @Suppress("UNCHECKED_CAST")
-        val analysisInfos = values[8] as List<WorkInfo>
-        @Suppress("UNCHECKED_CAST")
-        val selectedMoves = values[9] as List<MoveEntity>
+    private val _themeMode = MutableStateFlow(prefs.getString(KEY_THEME, "system") ?: "system")
+    val themeMode: StateFlow<String> = _themeMode.asStateFlow()
 
-        val status = resolveStatus(saved, wState, lastSyncMsg)
-        val message = resolveMessage(status, lastSyncEpoch, lastSyncMsg)
-        val activeWork = AnalysisScheduler.orderedActiveWork(analysisInfos)
-        val activeGameId = activeWork.firstOrNull()?.let(AnalysisScheduler::gameIdFrom)
-        val queuedIds = activeWork.drop(1).mapNotNull(AnalysisScheduler::gameIdFrom)
+    val savedGames: StateFlow<List<SavedGameEntity>> = db.savedGameDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-        UiState(
-            usernameInput = if (!isEditing && saved != null && input.isEmpty()) saved else input,
-            savedUsername = saved,
-            isEditingUsername = isEditing || saved == null,
-            syncStatus = status,
-            syncMessage = message,
-            lastSyncEpoch = lastSyncEpoch,
-            games = games,
-            selectedGameId = selected ?: games.firstOrNull()?.id,
-            activeAnalysisGameId = activeGameId,
-            queuedGameIds = queuedIds,
-            selectedGameMoves = selectedMoves,
-        )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState())
+    private var fetchJob: Job? = null
+    private var analysisJob: Job? = null
+    private var liveEvalJob: Job? = null
 
-    init {
-        // Ensure periodic sync is scheduled if we have a username. Sync never starts analysis.
-        viewModelScope.launch {
-            val name = prefs.getUsername()
-            if (!name.isNullOrBlank()) {
-                SyncWorker.ensurePeriodic(getApplication())
-            }
-        }
+    // ---------------------------------------------------------------- theme
+
+    fun toggleTheme(currentlyDark: Boolean) {
+        val next = if (currentlyDark) "light" else "dark"
+        prefs.edit().putString(KEY_THEME, next).apply()
+        _themeMode.value = next
     }
+
+    // ------------------------------------------------------------ chess.com
 
     fun onUsernameChange(value: String) {
-        usernameInput.value = value
+        _chessCom.update { it.copy(username = value, error = null) }
     }
 
-    fun onConnect() {
-        val name = usernameInput.value.trim()
-        if (name.isBlank()) return
-        viewModelScope.launch {
-            prefs.setUsername(name)
-            editing.value = false
-            SyncWorker.enqueueNow(getApplication())
-            SyncWorker.ensurePeriodic(getApplication())
+    fun fetchChessCom() {
+        if (_chessCom.value.loading) return
+        val username = _chessCom.value.username.trim().removePrefix("@").lowercase()
+        if (username.isBlank()) {
+            _chessCom.update { it.copy(error = "Enter a chess.com username.") }
+            return
         }
-    }
-
-    fun onChangeAccount() {
-        val current = uiState.value.savedUsername.orEmpty()
-        usernameInput.value = current
-        editing.value = true
-    }
-
-    fun onGameSelected(id: String) {
-        selectedGameId.value = id
-    }
-
-    fun onStartAnalysis(gameId: String) {
-        viewModelScope.launch {
-            runCatching { AnalysisScheduler.enqueue(getApplication(), gameId) }
-        }
-    }
-
-    fun onCancelAnalysis(gameId: String) {
-        viewModelScope.launch {
-            runCatching { AnalysisScheduler.cancel(getApplication(), gameId) }
-        }
-    }
-
-    fun latestGame(): GameEntity? = uiState.value.games.firstOrNull()
-
-    fun selectedGame(): GameEntity? {
-        val s = uiState.value
-        return s.games.firstOrNull { it.id == s.selectedGameId } ?: s.games.firstOrNull()
-    }
-
-    private fun resolveStatus(saved: String?, wState: SyncStatus, lastSyncMsg: String?): SyncStatus {
-        if (saved.isNullOrBlank()) return SyncStatus.IDLE
-        return when (wState) {
-            SyncStatus.SYNCING -> SyncStatus.SYNCING
-            SyncStatus.ERROR -> if (lastSyncMsg == "user_not_found") SyncStatus.NOT_FOUND else SyncStatus.ERROR
-            SyncStatus.UP_TO_DATE -> SyncStatus.UP_TO_DATE
-            SyncStatus.NOT_FOUND -> SyncStatus.NOT_FOUND
-            SyncStatus.IDLE -> {
-                when {
-                    lastSyncMsg == "user_not_found" -> SyncStatus.NOT_FOUND
-                    lastSyncMsg == "ok" -> SyncStatus.UP_TO_DATE
-                    lastSyncMsg?.startsWith("retry:") == true -> SyncStatus.ERROR
-                    else -> SyncStatus.IDLE
+        fetchJob?.cancel()
+        fetchJob = viewModelScope.launch {
+            _chessCom.update {
+                it.copy(username = username, loading = true, error = null, games = emptyList(), searched = false)
+            }
+            try {
+                val games = chessComClient.fetchRecentGames(username, GAME_LIMIT)
+                _chessCom.update {
+                    it.copy(
+                        loading = false,
+                        games = games,
+                        searched = true,
+                        error = if (games.isEmpty()) "No chess games found for this user." else null,
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _chessCom.update {
+                    it.copy(loading = false, searched = true, error = t.message ?: "Could not load games.")
                 }
             }
         }
     }
 
-    private fun resolveMessage(status: SyncStatus, lastSyncEpoch: Long?, lastSyncMsg: String?): String {
-        return when (status) {
-            SyncStatus.IDLE -> "Connect your chess.com account to sync games."
-            SyncStatus.SYNCING -> "Syncing..."
-            SyncStatus.NOT_FOUND -> "User not found."
-            SyncStatus.ERROR -> {
-                val detail = lastSyncMsg?.removePrefix("retry:")
-                if (!detail.isNullOrBlank() && detail != lastSyncMsg) "Sync issue: $detail. Will retry automatically."
-                else "Couldn't sync. Will retry automatically."
+    fun analyzeChessCom(game: FetchedGame) {
+        val id = "chesscom-" + sha1(if (game.url.isNotBlank()) game.url else game.pgn).take(20)
+        startAnalysis(
+            AnalysisRequest(
+                id = id,
+                source = "chess.com",
+                title = "${game.whiteName} vs ${game.blackName}",
+                whiteName = game.whiteName,
+                blackName = game.blackName,
+                whiteRating = game.whiteRating,
+                blackRating = game.blackRating,
+                result = game.result,
+                playedAt = game.endTime.takeIf { it > 0 } ?: nowSeconds(),
+                pgn = game.pgn,
+                perspective = game.userColor,
+            )
+        )
+    }
+
+    // ----------------------------------------------------------------- PGN
+
+    fun onPgnChange(value: String) {
+        _pgn.update { it.copy(text = value, error = null) }
+    }
+
+    fun onPgnPerspectiveChange(side: String) {
+        _pgn.update { it.copy(perspective = side) }
+    }
+
+    fun analyzePgn() {
+        val state = _pgn.value
+        if (state.text.isBlank()) {
+            _pgn.update { it.copy(error = "Paste a PGN first.") }
+            return
+        }
+        val parsed = try {
+            PgnParser.parse(state.text)
+        } catch (t: Throwable) {
+            _pgn.update { it.copy(error = t.message ?: "Could not read that PGN.") }
+            return
+        }
+        if (parsed.moves.isEmpty()) {
+            _pgn.update { it.copy(error = "No moves found in that PGN.") }
+            return
+        }
+        val headers = parsed.headers
+        val whiteName = headers["White"]?.trim()?.takeIf { it.isNotEmpty() } ?: "White"
+        val blackName = headers["Black"]?.trim()?.takeIf { it.isNotEmpty() } ?: "Black"
+        val title = if (whiteName == "White" && blackName == "Black") "Pasted PGN" else "$whiteName vs $blackName"
+        val result = headers["Result"]?.takeIf { it in RESULTS } ?: "*"
+        val id = "pgn-" + sha1(state.text.trim()).take(20)
+        startAnalysis(
+            AnalysisRequest(
+                id = id,
+                source = "PGN",
+                title = title,
+                whiteName = whiteName,
+                blackName = blackName,
+                whiteRating = headers["WhiteElo"]?.toIntOrNull(),
+                blackRating = headers["BlackElo"]?.toIntOrNull(),
+                result = result,
+                playedAt = pgnPlayedAt(headers) ?: nowSeconds(),
+                pgn = state.text,
+                perspective = state.perspective,
+            )
+        )
+    }
+
+    // --------------------------------------------------------------- board
+
+    fun ensureBoardEval() {
+        val state = _board.value
+        if (_analysisState.value is AnalysisState.Running) return
+        if (state.evaluating) return
+        if (state.liveEval?.fen == state.board.toFen()) return
+        scheduleLiveEval(state)
+    }
+
+    fun boardTap(square: Int) {
+        if (_analysisState.value is AnalysisState.Running) return
+        if (square !in 0..63) return
+        val state = _board.value
+        if (state.promotion != null) return
+        val board = state.board
+
+        val selected = state.selected
+        if (selected != null) {
+            val candidates = state.targets.filter { it.to == square }
+            if (candidates.isNotEmpty()) {
+                if (candidates.any { it.promotion != null }) {
+                    _board.update {
+                        it.copy(
+                            promotion = PromotionPrompt(selected, square, candidates.filter { m -> m.promotion != null }),
+                            error = null,
+                        )
+                    }
+                } else {
+                    playBoardMove(candidates.first())
+                }
+                return
             }
-            SyncStatus.UP_TO_DATE -> {
-                val time = lastSyncEpoch?.let { formatSyncTime(it) }
-                if (time != null) "Up to date. Last synced $time. New games are synced automatically."
-                else "Up to date. New games are synced automatically."
+            if (square == selected) {
+                _board.update { it.copy(selected = null, targets = emptyList()) }
+                return
+            }
+        }
+
+        val piece = board.pieceAt(square)
+        val ownPiece = piece != '.' &&
+            (if (board.sideToMove == 'w') piece.isUpperCase() else piece.isLowerCase())
+        if (ownPiece) {
+            val moves = board.legalMovesFrom(square)
+            _board.update {
+                it.copy(
+                    selected = if (moves.isEmpty()) null else square,
+                    targets = moves,
+                    error = null,
+                )
+            }
+        } else {
+            _board.update { it.copy(selected = null, targets = emptyList()) }
+        }
+    }
+
+    fun choosePromotion(piece: Char) {
+        val prompt = _board.value.promotion ?: return
+        val move = prompt.moves.firstOrNull {
+            it.promotion?.uppercaseChar() == piece.uppercaseChar()
+        } ?: return
+        playBoardMove(move)
+    }
+
+    fun cancelPromotion() {
+        _board.update { it.copy(promotion = null) }
+    }
+
+    private fun playBoardMove(move: ChessMove) {
+        val state = _board.value
+        val baseMoves = state.moves.take(state.viewPly)
+        val baseSans = state.sanMoves.take(state.viewPly)
+        val before = state.board
+        val newState = state.copy(
+            moves = baseMoves + move.uci(),
+            sanMoves = baseSans + before.san(move),
+            viewPly = baseMoves.size + 1,
+            board = before.applyMove(move),
+            selected = null,
+            targets = emptyList(),
+            promotion = null,
+            liveEval = null,
+            evaluating = false,
+            error = null,
+        )
+        _board.value = newState
+        scheduleLiveEval(newState)
+    }
+
+    fun boardUndo() {
+        val state = _board.value
+        if (state.moves.isEmpty()) return
+        updateBoardView(
+            state,
+            moves = state.moves.dropLast(1),
+            sans = state.sanMoves.dropLast(1),
+            viewPly = minOf(state.viewPly, state.moves.size - 1),
+        )
+    }
+
+    fun boardReset() {
+        val state = _board.value
+        updateBoardView(state, moves = emptyList(), sans = emptyList(), viewPly = 0)
+    }
+
+    fun boardFlip() {
+        _board.update { it.copy(flipped = !it.flipped) }
+    }
+
+    fun boardFirst() = boardJump(0)
+    fun boardLast() = boardJump(_board.value.moves.size)
+
+    fun boardPrev() = boardJump((_board.value.viewPly - 1).coerceAtLeast(0))
+
+    fun boardNext() = boardJump((_board.value.viewPly + 1).coerceAtMost(_board.value.moves.size))
+
+    fun boardJump(ply: Int) {
+        val state = _board.value
+        val target = ply.coerceIn(0, state.moves.size)
+        if (target == state.viewPly) return
+        updateBoardView(state, moves = state.moves, sans = state.sanMoves, viewPly = target)
+    }
+
+    fun onBoardPerspectiveChange(side: String) {
+        _board.update { it.copy(perspective = side) }
+    }
+
+    private fun updateBoardView(
+        state: BoardState,
+        moves: List<String>,
+        sans: List<String>,
+        viewPly: Int,
+    ) {
+        val board = replayBoard(moves, viewPly)
+        val newState = state.copy(
+            moves = moves,
+            sanMoves = sans,
+            viewPly = viewPly,
+            board = board,
+            selected = null,
+            targets = emptyList(),
+            promotion = null,
+            liveEval = null,
+            evaluating = false,
+            error = null,
+        )
+        _board.value = newState
+        scheduleLiveEval(newState)
+    }
+
+    private fun replayBoard(moves: List<String>, count: Int): ChessBoard {
+        var board = ChessBoard.fromFen(ChessBoard.START_FEN)
+        for (index in 0 until count.coerceAtMost(moves.size)) {
+            val uci = moves[index]
+            val from = parseSquare(uci.take(2)) ?: error("Bad move in history: $uci")
+            val to = parseSquare(uci.drop(2).take(2)) ?: error("Bad move in history: $uci")
+            val promo = uci.getOrNull(4)?.takeIf { it.isLetter() }?.lowercaseChar()
+            val move = board.legalMoves().firstOrNull {
+                it.from == from && it.to == to &&
+                    (promo == null || it.promotion?.lowercaseChar() == promo)
+            } ?: error("Illegal move in history: $uci")
+            board = board.applyMove(move)
+        }
+        return board
+    }
+
+    fun analyzeBoard() {
+        val state = _board.value
+        if (state.moves.isEmpty()) {
+            _board.update { it.copy(error = "Play at least one move first.") }
+            return
+        }
+        val (pgn, result) = try {
+            PgnBuilder.fromBoardMoves(state.moves, LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy.MM.dd")))
+        } catch (t: Throwable) {
+            _board.update { it.copy(error = t.message ?: "Could not build the game.") }
+            return
+        }
+        val id = "board-" + sha1(pgn).take(20)
+        startAnalysis(
+            AnalysisRequest(
+                id = id,
+                source = "Board",
+                title = "Board study",
+                whiteName = "White",
+                blackName = "Black",
+                whiteRating = null,
+                blackRating = null,
+                result = result,
+                playedAt = nowSeconds(),
+                pgn = pgn,
+                perspective = state.perspective,
+            )
+        )
+    }
+
+    private fun scheduleLiveEval(state: BoardState) {
+        liveEvalJob?.cancel()
+        val board = state.board
+        val fen = board.toFen()
+        val terminal = AnalysisLogic.terminalWhiteEval(board)
+        if (terminal != null) {
+            _board.update {
+                if (it.board.toFen() == fen) {
+                    it.copy(
+                        liveEval = BoardEval(
+                            fen = fen,
+                            evalText = terminal.evalText(),
+                            winWhite = terminal.winPct(),
+                            bestMoveUci = terminal.bestMoveUci,
+                            depth = terminal.depth,
+                            terminal = true,
+                        ),
+                        evaluating = false,
+                        error = null,
+                    )
+                } else {
+                    it
+                }
+            }
+            return
+        }
+        _board.update {
+            if (it.board.toFen() == fen) it.copy(evaluating = true, error = null) else it
+        }
+        liveEvalJob = viewModelScope.launch {
+            try {
+                val evaluation = onEngine { engine.evaluate(fen, LIVE_DEPTH) }
+                if (_analysisState.value is AnalysisState.Running) return@launch
+                val white = AnalysisLogic.whiteEvalFromUci(evaluation, whiteToMove = board.sideToMove == 'w')
+                _board.update { current ->
+                    if (current.board.toFen() == fen) {
+                        current.copy(
+                            liveEval = BoardEval(
+                                fen = fen,
+                                evalText = white.evalText(),
+                                winWhite = white.winPct(),
+                                bestMoveUci = white.bestMoveUci,
+                                depth = white.depth,
+                            ),
+                            evaluating = false,
+                            error = null,
+                        )
+                    } else {
+                        current
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _board.update { current ->
+                    if (current.board.toFen() == fen) {
+                        current.copy(
+                            evaluating = false,
+                            error = "Engine error: ${t.message ?: "evaluation failed"}",
+                        )
+                    } else {
+                        current
+                    }
+                }
             }
         }
     }
 
-    private fun formatSyncTime(epochSeconds: Long): String {
-        val dt = Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault())
-        val fmt = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.getDefault())
-        return dt.format(fmt)
-    }
-}
+    // ------------------------------------------------------------ analysis
 
-private fun WorkInfo.toSyncStatus(): SyncStatus = when (state) {
-    WorkInfo.State.RUNNING, WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> SyncStatus.SYNCING
-    WorkInfo.State.SUCCEEDED -> SyncStatus.UP_TO_DATE
-    WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> SyncStatus.ERROR
+    private fun startAnalysis(request: AnalysisRequest) {
+        if (_analysisState.value is AnalysisState.Running) return
+        liveEvalJob?.cancel()
+        _board.update { it.copy(evaluating = false) }
+        val total = runCatching { PgnParser.parse(request.pgn).moves.size }.getOrDefault(0)
+        _analysisState.value = AnalysisState.Running(
+            title = request.title,
+            current = 0,
+            total = total,
+            message = "Starting Stockfish",
+        )
+        analysisJob?.cancel()
+        analysisJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val thisJob = coroutineContext[Job]
+            try {
+                val result: AnalysisResult = onEngine { activeEngine ->
+                    analyzer.analyze(request, ANALYSIS_DEPTH) { current, count, message ->
+                        if (analysisJob === thisJob) {
+                            _analysisState.value = AnalysisState.Running(
+                                title = request.title,
+                                current = current,
+                                total = count,
+                                message = message,
+                            )
+                        }
+                    }
+                }
+                val whiteAccuracy = AnalysisLogic.summaryFor(result, SIDE_WHITE).accuracy
+                val blackAccuracy = AnalysisLogic.summaryFor(result, SIDE_BLACK).accuracy
+                val entity = SavedGameEntity(
+                    id = result.id,
+                    title = result.title,
+                    whiteName = result.whiteName,
+                    blackName = result.blackName,
+                    result = result.result,
+                    source = result.source,
+                    playedAt = result.playedAt,
+                    savedAt = System.currentTimeMillis(),
+                    perspective = result.perspective,
+                    whiteAccuracy = whiteAccuracy,
+                    blackAccuracy = blackAccuracy,
+                    pgn = result.pgn,
+                    analysisJson = AnalysisCodec.encode(result),
+                )
+                withContext(Dispatchers.IO) { db.savedGameDao().upsert(entity) }
+                if (analysisJob === thisJob) {
+                    _analysisState.value = AnalysisState.Completed(result.id)
+                }
+            } catch (ce: CancellationException) {
+                if (analysisJob === thisJob && _analysisState.value is AnalysisState.Running) {
+                    _analysisState.value = AnalysisState.Idle
+                }
+                throw ce
+            } catch (t: Throwable) {
+                if (analysisJob === thisJob) {
+                    _analysisState.value = AnalysisState.Failed(
+                        title = request.title,
+                        message = t.message ?: "Analysis failed.",
+                    )
+                }
+            }
+        }.also { it.start() }
+    }
+
+    fun cancelAnalysis() {
+        if (_analysisState.value is AnalysisState.Running) {
+            _analysisState.value = AnalysisState.Idle
+        }
+        analysisJob?.cancel()
+    }
+
+    fun dismissAnalysisError() {
+        if (_analysisState.value is AnalysisState.Failed) {
+            _analysisState.value = AnalysisState.Idle
+        }
+    }
+
+    fun onAnalysisCompletedHandled() {
+        if (_analysisState.value is AnalysisState.Completed) {
+            _analysisState.value = AnalysisState.Idle
+        }
+    }
+
+    private suspend fun <T> onEngine(block: (UciEngine) -> T): T =
+        runInterruptible(engineDispatcher) { block(engine) }
+
+    // ------------------------------------------------------------- library
+
+    fun savedGameFlow(id: String): Flow<SavedGameEntity?> = db.savedGameDao().observeById(id)
+
+    fun deleteSavedGame(id: String) {
+        viewModelScope.launch(Dispatchers.IO) { db.savedGameDao().deleteById(id) }
+    }
+
+    override fun onCleared() {
+        fetchJob?.cancel()
+        analysisJob?.cancel()
+        liveEvalJob?.cancel()
+        engine.close()
+        engineDispatcher.close()
+        super.onCleared()
+    }
+
+    private fun pgnPlayedAt(headers: Map<String, String>): Long? {
+        val raw = headers["UTCDate"] ?: headers["Date"] ?: return null
+        if (!raw.matches(Regex("\\d{4}\\.\\d{2}\\.\\d{2}"))) return null
+        return runCatching {
+            LocalDate.parse(raw.replace('.', '-')).atStartOfDay().toEpochSecond(ZoneOffset.UTC)
+        }.getOrNull()
+    }
+
+    private fun nowSeconds(): Long = System.currentTimeMillis() / 1000L
+
+    private fun sha1(text: String): String {
+        val digest = MessageDigest.getInstance("SHA-1").digest(text.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { String.format(Locale.US, "%02x", it) }
+    }
+
+    companion object {
+        const val ANALYSIS_DEPTH = 12
+        const val LIVE_DEPTH = 12
+        const val GAME_LIMIT = 12
+        private const val KEY_THEME = "theme_mode"
+        private val RESULTS = setOf("1-0", "0-1", "1/2-1/2")
+    }
 }

@@ -29,8 +29,8 @@ fun parseSquare(name: String): Int? {
 }
 
 /**
- * Small self-contained chess position used for PGN parsing and local move analysis.
- * Squares are indexed rank * 8 + file with rank 0 = rank 1 and file 0 = file a.
+ * Self-contained chess position used for board interaction, PGN parsing and local review.
+ * Squares are indexed rank * 8 + file (a1 = 0, h8 = 63).
  */
 class ChessBoard private constructor(
     private val squares: CharArray,
@@ -42,6 +42,12 @@ class ChessBoard private constructor(
 ) {
 
     fun pieceAt(square: Int): Char = squares[square]
+
+    fun kingSquare(white: Boolean): Int? {
+        val king = if (white) 'K' else 'k'
+        val index = squares.indexOf(king)
+        return if (index >= 0) index else null
+    }
 
     fun toFen(): String {
         val sb = StringBuilder()
@@ -79,16 +85,50 @@ class ChessBoard private constructor(
         }
     }
 
+    fun legalMovesFrom(square: Int): List<ChessMove> = legalMoves().filter { it.from == square }
+
     fun isInCheck(whiteKing: Boolean = sideToMove == 'w'): Boolean {
-        val king = if (whiteKing) 'K' else 'k'
-        val kingSquare = squares.indexOf(king)
-        if (kingSquare < 0) return false
+        val kingSquare = kingSquare(whiteKing) ?: return false
         return isSquareAttacked(kingSquare, byWhite = !whiteKing)
     }
 
     fun isCheckmate(): Boolean = isInCheck() && legalMoves().isEmpty()
 
     fun isStalemate(): Boolean = !isInCheck() && legalMoves().isEmpty()
+
+    fun isFiftyMoveRule(): Boolean = halfmoveClock >= 100 && !isCheckmate()
+
+    fun isInsufficientMaterial(): Boolean {
+        var knights = 0
+        var bishops = 0
+        val bishopSquareColors = mutableSetOf<Int>()
+        for (square in 0 until 64) {
+            val piece = squares[square]
+            if (piece == EMPTY || piece.uppercaseChar() == 'K') continue
+            when (piece.uppercaseChar()) {
+                'P', 'R', 'Q' -> return false
+                'N' -> knights++
+                'B' -> {
+                    bishops++
+                    bishopSquareColors.add((square % 8 + square / 8) % 2)
+                }
+            }
+        }
+        if (knights == 0 && bishops == 0) return true
+        if (knights == 1 && bishops == 0) return true
+        if (knights == 0 && bishops > 0 && bishopSquareColors.size == 1) return true
+        return false
+    }
+
+    fun isGameOver(): Boolean =
+        isCheckmate() || isStalemate() || isInsufficientMaterial() || isFiftyMoveRule()
+
+    /** Standard PGN result from the position, or "*" if the game is not over. */
+    fun resultString(): String = when {
+        isCheckmate() -> if (sideToMove == 'w') "0-1" else "1-0"
+        isStalemate() || isInsufficientMaterial() || isFiftyMoveRule() -> "1/2-1/2"
+        else -> "*"
+    }
 
     fun applyMove(move: ChessMove): ChessBoard = applyMoveUnchecked(move)
 
@@ -118,9 +158,8 @@ class ChessBoard private constructor(
         } else {
             sb.append(type)
             val rivals = legal.filter {
-                it !== move &&
+                it.from != move.from &&
                     it.to == move.to &&
-                    it.from != move.from &&
                     squares[it.from].uppercaseChar() == type
             }
             if (rivals.isNotEmpty()) {
@@ -451,17 +490,20 @@ class ChessBoard private constructor(
                 require(file == 8) { "Invalid FEN board: $fen" }
             }
             val side = parts.getOrNull(1)?.firstOrNull() ?: 'w'
-            val castling = parts.getOrNull(2)?.takeIf { it != "-" } ?: ""
+            require(side == 'w' || side == 'b') { "Invalid FEN side to move: $fen" }
+            val castling = parts.getOrNull(2)?.filter { it in "KQkq" } ?: ""
             val ep = parts.getOrNull(3)?.takeIf { it != "-" }?.let(::parseSquare)
             val half = parts.getOrNull(4)?.toIntOrNull() ?: 0
             val full = parts.getOrNull(5)?.toIntOrNull() ?: 1
             return ChessBoard(squares, side, castling, ep, half, full)
         }
 
+        /** Normalises SAN so "0-0", "e8Q", "Nf3!?" and "Qh4++" match generated SAN. */
         fun normalizeSan(token: String): String {
             var t = token.trim()
-                .replace("e.p.", "")
-                .replace("e.p", "")
+            if (t.isEmpty()) return ""
+            t = t.replace("e.p.", "", ignoreCase = true)
+                .replace("e.p", "", ignoreCase = true)
                 .trim()
             t = t.replace('0', 'O')
             t = t.trimEnd('+', '#', '!', '?')

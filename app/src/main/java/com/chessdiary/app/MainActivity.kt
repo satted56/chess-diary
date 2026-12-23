@@ -1,49 +1,48 @@
 package com.chessdiary.app
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
+import android.app.Activity
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.chessdiary.app.ui.navigation.ChessDiaryApp
+import com.chessdiary.app.ui.navigation.ChessDiaryAppRoot
 import com.chessdiary.app.ui.theme.ChessDiaryTheme
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: MainViewModel by viewModels()
 
-    private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { /* Foreground analysis still runs if the user declines notifications. */ }
+    private val viewModel: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
         setContent {
-            ChessDiaryTheme {
-                val state by viewModel.uiState.collectAsStateWithLifecycle()
-                ChessDiaryApp(
-                    state = state,
-                    onUsernameChange = viewModel::onUsernameChange,
-                    onConnect = viewModel::onConnect,
-                    onChangeAccount = viewModel::onChangeAccount,
-                    onGameSelected = viewModel::onGameSelected,
-                    onStartAnalysis = viewModel::onStartAnalysis,
-                    onCancelAnalysis = viewModel::onCancelAnalysis,
-                    engine = (application as ChessDiaryApp).engine,
-                )
+            val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+            val dark = when (themeMode) {
+                "dark" -> true
+                "light" -> false
+                else -> systemDark
+            }
+
+            val view = LocalView.current
+            if (!view.isInEditMode) {
+                SideEffect {
+                    val window = (view.context as Activity).window
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    controller.isAppearanceLightStatusBars = !dark
+                    controller.isAppearanceLightNavigationBars = !dark
+                }
+            }
+
+            ChessDiaryTheme(darkTheme = dark) {
+                ChessDiaryAppRoot(viewModel = viewModel, dark = dark)
             }
         }
     }

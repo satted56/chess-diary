@@ -1,302 +1,882 @@
 package com.chessdiary.app.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.rounded.FirstPage
+import androidx.compose.material.icons.rounded.LastPage
+import androidx.compose.material.icons.rounded.NavigateBefore
+import androidx.compose.material.icons.rounded.NavigateNext
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.chessdiary.app.analysis.AnalysisMath
-import com.chessdiary.app.data.MoveTypeStat
-import com.chessdiary.app.data.PlayerAccuracy
-import com.chessdiary.app.data.db.AnalysisStatus
-import com.chessdiary.app.data.db.GameEntity
-import com.chessdiary.app.data.db.MoveEntity
-import com.chessdiary.app.ui.components.DiaryCard
-import com.chessdiary.app.ui.components.MutedLabel
-import com.chessdiary.app.ui.components.SectionTitle
-import com.chessdiary.app.ui.theme.ChessDiaryTheme
+import androidx.compose.ui.unit.sp
+import com.chessdiary.app.analysis.AnalysisCodec
+import com.chessdiary.app.analysis.AnalysisLogic
+import com.chessdiary.app.analysis.AnalysisResult
+import com.chessdiary.app.analysis.ChessBoard
+import com.chessdiary.app.analysis.MoveAnalysis
+import com.chessdiary.app.analysis.MoveLabel
+import com.chessdiary.app.analysis.SIDE_BLACK
+import com.chessdiary.app.analysis.SIDE_WHITE
+import com.chessdiary.app.analysis.SideSummary
+import com.chessdiary.app.data.db.SavedGameEntity
+import com.chessdiary.app.ui.components.BoardWithEvalBar
+import com.chessdiary.app.ui.components.CircleIconButton
+import com.chessdiary.app.ui.components.LabelChip
+import com.chessdiary.app.ui.components.MinimalTopBar
+import com.chessdiary.app.ui.components.OutlineCard
+import com.chessdiary.app.ui.components.PillButton
+import com.chessdiary.app.ui.components.PillKind
+import com.chessdiary.app.ui.components.ResultBadge
+import com.chessdiary.app.ui.components.SectionLabel
+import com.chessdiary.app.ui.components.SegmentedControl
+import com.chessdiary.app.ui.components.formatDateMillis
+import com.chessdiary.app.ui.components.formatOneDecimal
+import com.chessdiary.app.ui.components.formatPct
+import com.chessdiary.app.ui.components.formatSide
+import com.chessdiary.app.ui.components.formatSignedEvalWin
+import com.chessdiary.app.ui.components.sourceLabel
+import com.chessdiary.app.ui.theme.CDTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun ReviewScreen(
-    game: GameEntity?,
-    moves: List<MoveEntity> = emptyList(),
+    game: SavedGameEntity?,
+    dark: Boolean,
+    onBack: () -> Unit,
+    onToggleTheme: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val c = ChessDiaryTheme.colors
-    var moveTypesExpanded by rememberSaveable { mutableStateOf(true) }
-
-    if (game == null) {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            MutedLabel("No game selected. Sync your games and pick one from Archive.")
+    var timedOut by remember { mutableStateOf(false) }
+    LaunchedEffect(game) {
+        if (game == null) {
+            delay(600)
+            timedOut = true
+        } else {
+            timedOut = false
         }
-        return
     }
 
-    val white = PlayerAccuracy(
-        name = game.whiteName,
-        accuracy = game.whiteAccuracy?.toInt() ?: 0,
-        estimatedRating = game.whiteEstRating ?: game.whiteRating,
-    )
-    val black = PlayerAccuracy(
-        name = game.blackName,
-        accuracy = game.blackAccuracy?.toInt() ?: 0,
-        estimatedRating = game.blackEstRating ?: game.blackRating,
-    )
-    val hasAnalysis = game.analysisStatus == AnalysisStatus.DONE &&
-        game.whiteAccuracy != null && game.blackAccuracy != null
-    val summary = when (game.analysisStatus) {
-        AnalysisStatus.DONE -> "Analysis complete. Accuracy and move breakdown are shown below."
-        AnalysisStatus.ANALYZING -> "This game is being analyzed..."
-        AnalysisStatus.FAILED -> "Analysis failed for this game. Tap Retry in Archive to try again."
-        else -> "This game has not been analyzed yet. Tap Analyze in Archive."
-    }
-    val moveTypes = AnalysisMath.MOVE_LABELS.map { label ->
-        MoveTypeStat(
-            label = label,
-            white = moves.count { it.side == "white" && it.label == label },
-            black = moves.count { it.side == "black" && it.label == label },
-        )
+    val decoded = remember(game?.id, game?.analysisJson) {
+        game?.let { entity ->
+            runCatching { AnalysisCodec.decode(entity.analysisJson) }.getOrNull()
+        }
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .background(CDTheme.colors.background)
+            .navigationBarsPadding()
     ) {
-        DiaryCard {
-            SectionTitle(
-                title = "Accuracy & estimated rating",
-                subtitle = if (hasAnalysis) "How precisely each player played this game."
-                else "Accuracy will appear here after analysis.",
+        MinimalTopBar(
+            title = "Game review",
+            dark = dark,
+            onToggleTheme = onToggleTheme,
+            onBack = onBack,
+        )
+        when {
+            game == null && !timedOut -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 2.5.dp,
+                        color = CDTheme.colors.muted,
+                    )
+                }
+            }
+            game == null && timedOut -> {
+                ReviewMessage(
+                    title = "Review not found",
+                    message = "This game is no longer saved in your library.",
+                    actionLabel = "Back to library",
+                    onAction = onBack,
+                )
+            }
+            decoded == null -> {
+                ReviewMessage(
+                    title = "Could not open review",
+                    message = "The stored analysis data could not be read.",
+                    actionLabel = "Back to library",
+                    onAction = onBack,
+                )
+            }
+            else -> ReviewContent(result = decoded)
+        }
+    }
+}
+
+@Composable
+private fun ReviewMessage(
+    title: String,
+    message: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    val colors = CDTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        OutlineCard(contentPadding = PaddingValues(26.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.text,
             )
-            Spacer(Modifier.height(16.dp))
-            Row(
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.muted,
+            )
+            Spacer(Modifier.height(18.dp))
+            PillButton(
+                text = actionLabel,
+                onClick = onAction,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                PlayerAccuracyBlock(
-                    player = white,
-                    showAccuracy = hasAnalysis,
-                    modifier = Modifier.weight(1f),
-                    alignEnd = false,
+            )
+        }
+    }
+}
+
+private data class MoveRow(
+    val number: Int,
+    val white: MoveAnalysis?,
+    val black: MoveAnalysis?,
+)
+
+private fun buildMoveRows(moves: List<MoveAnalysis>): List<MoveRow> {
+    val rows = mutableListOf<MoveRow>()
+    for (move in moves) {
+        val index = rows.indexOfLast { it.number == move.moveNumber }
+        if (index >= 0) {
+            val existing = rows[index]
+            rows[index] = when {
+                move.side == SIDE_WHITE -> existing.copy(white = move)
+                else -> existing.copy(black = move)
+            }
+        } else {
+            rows.add(
+                MoveRow(
+                    number = move.moveNumber,
+                    white = move.takeIf { it.side == SIDE_WHITE },
+                    black = move.takeIf { it.side == SIDE_BLACK },
                 )
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .height(88.dp)
-                        .background(c.border)
-                        .align(Alignment.CenterVertically),
+            )
+        }
+    }
+    return rows
+}
+
+@Composable
+private fun ReviewContent(result: AnalysisResult) {
+    val colors = CDTheme.colors
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    var frameIndex by rememberSaveable(result.id) { mutableIntStateOf(0) }
+    var perspective by rememberSaveable(result.id) {
+        mutableStateOf(result.perspective.takeIf { it == SIDE_WHITE || it == SIDE_BLACK } ?: SIDE_WHITE)
+    }
+    var flipped by rememberSaveable(result.id) {
+        mutableStateOf(result.perspective == SIDE_BLACK)
+    }
+
+    if (result.frames.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No positions stored for this game.", color = colors.muted)
+        }
+        return
+    }
+
+    val maxFrame = result.frames.lastIndex
+    val safeIndex = frameIndex.coerceIn(0, maxFrame)
+    val frame = result.frames[safeIndex]
+    val board = remember(frame.fen) {
+        runCatching { ChessBoard.fromFen(frame.fen) }.getOrElse { ChessBoard.fromFen(ChessBoard.START_FEN) }
+    }
+    val move = remember(result.moves, safeIndex) { result.moves.firstOrNull { it.ply == safeIndex } }
+    val bestSan = remember(board, frame.bestMoveUci) {
+        AnalysisLogic.bestMoveSan(board, frame.bestMoveUci)
+    }
+    val summary: SideSummary = remember(result, perspective) {
+        AnalysisLogic.summaryFor(result, perspective)
+    }
+    val moveRows = remember(result.moves) { buildMoveRows(result.moves) }
+
+    fun jumpTo(ply: Int, scrollToTop: Boolean = false) {
+        frameIndex = ply.coerceIn(0, maxFrame)
+        if (scrollToTop) {
+            scope.launch { listState.animateScrollToItem(0) }
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "game-header") {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel(sourceLabel(result.source))
+                    Spacer(Modifier.weight(1f))
+                    ResultBadge(result.result)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = result.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.text,
                 )
-                PlayerAccuracyBlock(
-                    player = black,
-                    showAccuracy = hasAnalysis,
-                    modifier = Modifier.weight(1f),
-                    alignEnd = true,
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = buildString {
+                        append(formatSide(SIDE_WHITE) + " " + result.whiteName)
+                        result.whiteRating?.let { append(" ($it)") }
+                        append("  ·  ")
+                        append(formatSide(SIDE_BLACK) + " " + result.blackName)
+                        result.blackRating?.let { append(" ($it)") }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
 
-        DiaryCard {
-            SectionTitle(
-                title = "Analysis",
-                subtitle = "A quick look at the key moments.",
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.text,
+        item(key = "board") {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (flipped) "Black" else "White",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.muted,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "Eval ${frame.evalText}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.muted,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                BoardWithEvalBar(
+                    board = board,
+                    flipped = flipped,
+                    winWhite = frame.winWhite,
+                    lastMoveUci = frame.lastMoveUci,
+                    bestMoveUci = frame.bestMoveUci,
+                    interactive = false,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (flipped) "White" else "Black",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.muted,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "White win chance ${"%.0f".format(frame.winWhite)}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.muted,
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Frame caption card.
+                val captionShape = RoundedCornerShape(18.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(captionShape)
+                        .background(colors.surface)
+                        .border(1.dp, colors.border, captionShape)
+                        .padding(16.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (move == null) "Start position" else formatMove(move),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = if (move == null) {
+                                    "Use the controls below to step through the game."
+                                } else {
+                                    "Best move before this: ${move.bestWasSan ?: "—"}"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.muted,
+                            )
+                        }
+                        if (move != null) {
+                            Spacer(Modifier.width(10.dp))
+                            Column(horizontalAlignment = Alignment.End) {
+                                LabelChip(move.label)
+                                if (move.winDrop > 0.05) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = formatSignedEvalWin(move.winDrop),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.labelColor(move.label),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (move == null && bestSan != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.boardArrow)
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                text = "Best move arrow: $bestSan",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.muted,
+                            )
+                        }
+                    }
+                    if (move != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = if (bestSan != null) {
+                                "Best move in this position: $bestSan"
+                            } else {
+                                "No further moves — final position."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.muted,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircleIconButton(
+                        icon = Icons.Rounded.FirstPage,
+                        contentDescription = "First position",
+                        onClick = { jumpTo(0) },
+                        enabled = safeIndex > 0,
+                        size = 40.dp,
+                    )
+                    CircleIconButton(
+                        icon = Icons.Rounded.NavigateBefore,
+                        contentDescription = "Previous move",
+                        onClick = { jumpTo(safeIndex - 1) },
+                        enabled = safeIndex > 0,
+                        size = 40.dp,
+                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "$safeIndex / $maxFrame",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.text,
+                        )
+                        Text(
+                            text = "position",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted,
+                        )
+                    }
+                    CircleIconButton(
+                        icon = Icons.Rounded.NavigateNext,
+                        contentDescription = "Next move",
+                        onClick = { jumpTo(safeIndex + 1) },
+                        enabled = safeIndex < maxFrame,
+                        size = 40.dp,
+                    )
+                    CircleIconButton(
+                        icon = Icons.Rounded.LastPage,
+                        contentDescription = "Final position",
+                        onClick = { jumpTo(maxFrame) },
+                        enabled = safeIndex < maxFrame,
+                        size = 40.dp,
+                    )
+                    CircleIconButton(
+                        icon = Icons.Rounded.ScreenRotation,
+                        contentDescription = "Flip board",
+                        onClick = { flipped = !flipped },
+                        size = 40.dp,
+                    )
+                }
+            }
+        }
+
+        item(key = "summary") {
+            SummaryCard(
+                result = result,
+                perspective = perspective,
+                onPerspectiveChange = { perspective = it },
+                summary = summary,
             )
         }
 
-        DiaryCard {
+        item(key = "worst") {
+            WorstMovesCard(
+                summary = summary,
+                perspective = perspective,
+                onMoveClick = { move -> jumpTo(move.ply, scrollToTop = true) },
+            )
+        }
+
+        item(key = "moves-header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { moveTypesExpanded = !moveTypesExpanded },
+                    .padding(top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    SectionTitle(
-                        title = "Move types",
-                        subtitle = "Breakdown of move quality for both players.",
-                    )
-                }
-                Icon(
-                    imageVector = if (moveTypesExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = if (moveTypesExpanded) "Collapse" else "Expand",
-                    tint = c.muted,
+                SectionLabel("Move list")
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "${result.moves.size} plies",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted,
                 )
             }
+        }
 
-            AnimatedVisibility(visible = moveTypesExpanded) {
-                Column {
-                    Spacer(Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Type",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = c.muted,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "White",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = c.muted,
-                            modifier = Modifier.width(64.dp),
-                            textAlign = TextAlign.Center,
-                        )
-                        Text(
-                            text = "Black",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = c.muted,
-                            modifier = Modifier.width(64.dp),
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    HorizontalDivider(color = c.border, thickness = 1.dp)
-                    moveTypes.forEachIndexed { index, stat ->
-                        MoveTypeRow(stat)
-                        if (index < moveTypes.lastIndex) {
-                            HorizontalDivider(color = c.border, thickness = 1.dp)
+        item(key = "move-list") {
+            OutlineCard(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                if (moveRows.isEmpty()) {
+                    Text(
+                        text = "No moves in this game.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.muted,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                } else {
+                    moveRows.forEachIndexed { index, row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${row.number}.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.muted,
+                                modifier = Modifier.width(34.dp),
+                                textAlign = TextAlign.End,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            MoveCell(
+                                move = row.white,
+                                selectedPly = safeIndex,
+                                onClick = { move -> jumpTo(move.ply) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            MoveCell(
+                                move = row.black,
+                                selectedPly = safeIndex,
+                                onClick = { move -> jumpTo(move.ply) },
+                                modifier = Modifier.weight(1f),
+                            )
                         }
-                    }
-                    if (!hasAnalysis) {
-                        Spacer(Modifier.height(10.dp))
-                        MutedLabel("Move breakdown will be available after analysis.")
+                        if (index < moveRows.lastIndex) {
+                            HorizontalDivider(thickness = 1.dp, color = colors.border)
+                        }
                     }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun PlayerAccuracyBlock(
-    player: PlayerAccuracy,
-    showAccuracy: Boolean,
-    modifier: Modifier = Modifier,
-    alignEnd: Boolean,
-) {
-    val c = ChessDiaryTheme.colors
-    val alignment = if (alignEnd) Alignment.End else Alignment.Start
-    val textAlign = if (alignEnd) TextAlign.End else TextAlign.Start
-
-    Column(modifier = modifier, horizontalAlignment = alignment) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!alignEnd) {
-                PlayerDot(name = player.name, isWhite = true)
-                Spacer(Modifier.width(8.dp))
-            }
+        item(key = "footer") {
             Text(
-                text = player.name,
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.muted,
-                textAlign = textAlign,
-                maxLines = 1,
+                text = "Analysed at depth ${result.depth} · ${result.engineName ?: "Stockfish"} · " +
+                    "played ${formatDateMillis(result.playedAt * 1000L)} · saved on this device",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
             )
-            if (alignEnd) {
-                Spacer(Modifier.width(8.dp))
-                PlayerDot(name = player.name, isWhite = false)
-            }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = if (showAccuracy) "${player.accuracy}%" else "—",
-            style = MaterialTheme.typography.displaySmall,
-            color = c.text,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Rating ${player.estimatedRating}",
-            style = MaterialTheme.typography.bodySmall,
-            color = c.muted,
-            textAlign = textAlign,
-        )
     }
 }
 
-@Composable
-private fun PlayerDot(name: String, isWhite: Boolean) {
-    val c = ChessDiaryTheme.colors
-    Box(
-        modifier = Modifier
-            .size(10.dp)
-            .clip(CircleShape)
-            .background(if (isWhite) c.text else c.muted.copy(alpha = 0.35f)),
-    )
+private fun formatMove(move: MoveAnalysis): String {
+    val dots = if (move.side == SIDE_WHITE) "." else "..."
+    return "${move.moveNumber}$dots ${move.san}"
 }
 
 @Composable
-private fun MoveTypeRow(stat: MoveTypeStat) {
-    val c = ChessDiaryTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun MoveCell(
+    move: MoveAnalysis?,
+    selectedPly: Int,
+    onClick: (MoveAnalysis) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = CDTheme.colors
+    val shape = RoundedCornerShape(10.dp)
+    if (move == null) {
+        Box(
+            modifier = modifier
+                .height(46.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        )
+        return
+    }
+    val selected = move.ply == selectedPly
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(if (selected) colors.surfaceMuted else Color.Transparent)
+            .clickable(role = Role.Button) { onClick(move) }
+            .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Text(
-            text = stat.label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = c.text,
-            modifier = Modifier.weight(1f),
+            text = move.san,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = colors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = stat.white.toString(),
-            style = MaterialTheme.typography.bodyMedium,
-            color = c.text,
-            modifier = Modifier.width(64.dp),
-            textAlign = TextAlign.Center,
+            text = move.label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = colors.labelColor(move.label),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SummaryCard(
+    result: AnalysisResult,
+    perspective: String,
+    onPerspectiveChange: (String) -> Unit,
+    summary: SideSummary,
+) {
+    val colors = CDTheme.colors
+    val accuracyText = formatPct(summary.accuracy)
+    val sideName = if (perspective == SIDE_BLACK) result.blackName else result.whiteName
+    val sideRating = if (perspective == SIDE_BLACK) result.blackRating else result.whiteRating
+
+    OutlineCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel("Game review")
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (result.perspective == perspective) "Your side" else "Other side",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        SegmentedControl(
+            options = listOf("White", "Black"),
+            selectedIndex = if (perspective == SIDE_BLACK) 1 else 0,
+            onSelect = { index ->
+                onPerspectiveChange(if (index == 0) SIDE_WHITE else SIDE_BLACK)
+            },
+        )
+        Spacer(Modifier.height(18.dp))
+
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Accuracy",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.muted,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = accuracyText,
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.text,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = buildString {
+                        append(sideName)
+                        sideRating?.let { append(" · $it") }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "Engine",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (summary.accuracy == null) "No moves" else "Depth ${result.depth}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.muted,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        HorizontalDivider(thickness = 1.dp, color = colors.border)
+        Spacer(Modifier.height(16.dp))
+
+        SectionLabel("Move labels")
+        Spacer(Modifier.height(10.dp))
+        val labels = MoveLabel.ALL
+        labels.chunked(2).forEachIndexed { rowIndex, rowLabels ->
+            if (rowIndex > 0) Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rowLabels.forEach { label ->
+                    LabelChip(
+                        label = label,
+                        count = summary.labelCounts[label] ?: 0,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (rowLabels.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        HorizontalDivider(thickness = 1.dp, color = colors.border)
+        Spacer(Modifier.height(16.dp))
+
+        SectionLabel("Mistakes + blunders by phase")
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PhaseCell(
+                number = summary.phases.opening,
+                title = "Opening",
+                detail = "1–10",
+                modifier = Modifier.weight(1f),
+            )
+            PhaseCell(
+                number = summary.phases.middlegame,
+                title = "Middlegame",
+                detail = "11–30",
+                modifier = Modifier.weight(1f),
+            )
+            PhaseCell(
+                number = summary.phases.endgame,
+                title = "Endgame",
+                detail = "31+",
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhaseCell(
+    number: Int,
+    title: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = CDTheme.colors
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(colors.surfaceMuted)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = number.toString(),
+            style = MaterialTheme.typography.headlineSmall,
+            color = colors.text,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.text,
+            maxLines = 1,
         )
         Text(
-            text = stat.black.toString(),
-            style = MaterialTheme.typography.bodyMedium,
-            color = c.text,
-            modifier = Modifier.width(64.dp),
-            textAlign = TextAlign.Center,
+            text = detail,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.muted,
+            maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun WorstMovesCard(
+    summary: SideSummary,
+    perspective: String,
+    onMoveClick: (MoveAnalysis) -> Unit,
+) {
+    val colors = CDTheme.colors
+    val errorCount = summary.labelCounts
+        .filterKeys { it in MoveLabel.ERRORS }
+        .values
+        .sum()
+    val errorSummary = when {
+        errorCount == 0 -> "0 found"
+        errorCount > summary.worstMoves.size -> "Top ${summary.worstMoves.size} of $errorCount"
+        else -> "$errorCount found"
+    }
+    OutlineCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                SectionLabel("Worst moves")
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "${formatSide(perspective)} · largest win-probability drops",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.muted,
+                )
+            }
+            Text(
+                text = errorSummary,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+
+        if (summary.worstMoves.isEmpty()) {
+            Text(
+                text = "No inaccuracies, mistakes, or blunders for this side.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.muted,
+                modifier = Modifier.padding(vertical = 10.dp),
+            )
+        } else {
+            summary.worstMoves.forEachIndexed { index, move ->
+                if (index > 0) {
+                    HorizontalDivider(thickness = 1.dp, color = colors.border)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) { onMoveClick(move) }
+                        .padding(vertical = 11.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = formatMove(move),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            LabelChip(move.label)
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            text = buildString {
+                                append("Accuracy ${formatOneDecimal(move.accuracy)}%")
+                                move.bestWasSan?.let { append("  ·  Best was $it") }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = formatSignedEvalWin(move.winDrop),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.labelColor(move.label),
+                        )
+                        Text(
+                            text = "tap to view",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = colors.muted,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

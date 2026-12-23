@@ -1,0 +1,475 @@
+package com.chessdiary.app.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.chessdiary.app.ui.theme.CDTheme
+import com.chessdiary.app.ui.theme.ChessDiaryColors
+
+enum class PillKind { Primary, Secondary, Ghost, Danger }
+
+@Composable
+fun PillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    kind: PillKind = PillKind.Primary,
+    icon: ImageVector? = null,
+    horizontalPadding: Dp = 20.dp,
+    minHeight: Dp = 48.dp,
+) {
+    val colors = CDTheme.colors
+    val shape = RoundedCornerShape(50)
+    val background = when (kind) {
+        PillKind.Primary -> colors.primary
+        PillKind.Secondary, PillKind.Ghost -> Color.Transparent
+        PillKind.Danger -> colors.error
+    }
+    val foreground = when (kind) {
+        PillKind.Primary -> colors.onPrimary
+        PillKind.Secondary, PillKind.Ghost -> colors.text
+        PillKind.Danger -> Color.White
+    }
+    val border = if (kind == PillKind.Secondary) colors.border else Color.Transparent
+
+    Row(
+        modifier = modifier
+            .heightIn(min = minHeight)
+            .alpha(if (enabled) 1f else 0.4f)
+            .clip(shape)
+            .background(background)
+            .border(1.dp, border, shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = horizontalPadding, vertical = 11.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = foreground,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = foreground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+fun CircleIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    size: Dp = 44.dp,
+) {
+    val colors = CDTheme.colors
+    Box(
+        modifier = modifier
+            .size(size)
+            .alpha(if (enabled) 1f else 0.3f)
+            .clip(CircleShape)
+            .border(1.dp, colors.border, CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = colors.text,
+            modifier = Modifier.size(size * 0.46f),
+        )
+    }
+}
+
+@Composable
+fun SegmentedControl(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = CDTheme.colors
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surfaceMuted)
+            .border(1.dp, colors.border, shape)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        options.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .clip(shape)
+                    .background(if (selected) colors.surface else Color.Transparent)
+                    .border(1.dp, if (selected) colors.border else Color.Transparent, shape)
+                    .clickable(role = Role.Tab) { onSelect(index) }
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = if (selected) colors.text else colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun OutlineCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(20.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = CDTheme.colors
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, colors.border, shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(contentPadding),
+        content = content,
+    )
+}
+
+@Composable
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text.uppercase(),
+        modifier = modifier,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.3.sp,
+        ),
+        color = CDTheme.colors.muted,
+    )
+}
+
+@Composable
+fun MinimalTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    isError: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+) {
+    val colors = CDTheme.colors
+    val shape = if (singleLine) RoundedCornerShape(50) else RoundedCornerShape(18.dp)
+    val borderColor = if (isError) colors.error else colors.border
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        singleLine = singleLine,
+        minLines = if (singleLine) 1 else minLines,
+        maxLines = if (singleLine) 1 else 14,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.text),
+        cursorBrush = SolidColor(colors.text),
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        decorationBox = { innerTextField ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = if (singleLine) 52.dp else 172.dp)
+                    .clip(shape)
+                    .background(colors.background)
+                    .border(1.dp, borderColor, shape)
+                    .padding(horizontal = 20.dp, vertical = if (singleLine) 13.dp else 16.dp),
+                contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.muted,
+                    )
+                }
+                innerTextField()
+            }
+        },
+    )
+}
+
+@Composable
+fun LabelChip(label: String, modifier: Modifier = Modifier, count: Int? = null) {
+    val color = CDTheme.colors.labelColor(label)
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.13f))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = if (count != null) "$label $count" else label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = color,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun InfoPill(text: String, modifier: Modifier = Modifier) {
+    val colors = CDTheme.colors
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .border(1.dp, colors.border, shape)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(colors.primary)
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.text,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun ResultBadge(result: String, modifier: Modifier = Modifier) {
+    val colors = CDTheme.colors
+    val shape = RoundedCornerShape(50)
+    Text(
+        text = displayResult(result),
+        modifier = modifier
+            .clip(shape)
+            .border(1.dp, colors.border, shape)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = colors.text,
+        maxLines = 1,
+    )
+}
+
+@Composable
+fun BrandMark(modifier: Modifier = Modifier) {
+    val colors = CDTheme.colors
+    Box(
+        modifier = modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(colors.primary),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "♞",
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 20.sp),
+            color = colors.onPrimary,
+        )
+    }
+}
+
+@Composable
+fun MinimalTopBar(
+    title: String,
+    dark: Boolean,
+    onToggleTheme: () -> Unit,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+) {
+    val colors = CDTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.background)
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            CircleIconButton(
+                icon = Icons.Rounded.ArrowBack,
+                contentDescription = "Back",
+                onClick = onBack,
+                size = 40.dp,
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.text,
+            )
+        } else {
+            BrandMark()
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.2).sp,
+                ),
+                color = colors.text,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        CircleIconButton(
+            icon = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+            contentDescription = if (dark) "Switch to light theme" else "Switch to dark theme",
+            onClick = onToggleTheme,
+            size = 40.dp,
+        )
+    }
+}
+
+data class NavItem(val route: String, val label: String, val icon: ImageVector)
+
+val AppNavItems = listOf(
+    NavItem("home", "Analyse", Icons.Rounded.Home),
+    NavItem("board", "Board", Icons.Rounded.GridView),
+    NavItem("library", "Library", Icons.Rounded.Bookmarks),
+)
+
+@Composable
+fun BottomNav(
+    selected: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors: ChessDiaryColors = CDTheme.colors
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.background)
+            .navigationBarsPadding()
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(colors.border)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AppNavItems.forEach { item ->
+                val isSelected = item.route == selected
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (isSelected) colors.surfaceMuted else Color.Transparent)
+                        .clickable(role = Role.Tab) { onSelect(item.route) },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = null,
+                        tint = if (isSelected) colors.text else colors.muted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = if (isSelected) colors.text else colors.muted,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,199 @@
+package com.chessdiary.app
+
+import com.chessdiary.app.analysis.AnalysisLogic
+import com.chessdiary.app.analysis.AnalysisResult
+import com.chessdiary.app.analysis.ChessBoard
+import com.chessdiary.app.analysis.MoveAnalysis
+import com.chessdiary.app.analysis.MoveLabel
+import com.chessdiary.app.analysis.PgnBuilder
+import com.chessdiary.app.analysis.PgnParser
+import com.chessdiary.app.analysis.ReviewFrame
+import com.chessdiary.app.analysis.SIDE_BLACK
+import com.chessdiary.app.analysis.SIDE_WHITE
+import com.chessdiary.app.analysis.WhiteEval
+import com.chessdiary.app.engine.UciEvaluation
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class AnalysisLogicTest {
+
+    @Test
+    fun winProbabilityMatchesWebLogistic() {
+        assertEquals(50.0, AnalysisLogic.winPctWhite(0), 1e-9)
+        assertEquals(59.10, AnalysisLogic.winPctWhite(100), 0.01)
+        assertEquals(40.90, AnalysisLogic.winPctWhite(-100), 0.01)
+        assertEquals(100.0, AnalysisLogic.winPctWhite(400) + AnalysisLogic.winPctWhite(-400), 0.01)
+    }
+
+    @Test
+    fun accuracyCurveAndLabelsMatchWebThresholds() {
+        assertEquals(100.0, AnalysisLogic.accuracyForDrop(0.0), 0.001)
+        assertEquals(0.0, AnalysisLogic.accuracyForDrop(200.0), 1e-6)
+        assertEquals(79.82, AnalysisLogic.accuracyForDrop(5.0), 0.1)
+
+        assertEquals(MoveLabel.BLUNDER, AnalysisLogic.labelFor(15.0, false))
+        assertEquals(MoveLabel.MISTAKE, AnalysisLogic.labelFor(14.99, false))
+        assertEquals(MoveLabel.MISTAKE, AnalysisLogic.labelFor(10.0, false))
+        assertEquals(MoveLabel.INACCURACY, AnalysisLogic.labelFor(9.99, false))
+        assertEquals(MoveLabel.INACCURACY, AnalysisLogic.labelFor(5.0, false))
+        assertEquals(MoveLabel.GOOD, AnalysisLogic.labelFor(4.99, false))
+        assertEquals(MoveLabel.BEST, AnalysisLogic.labelFor(0.0, true))
+        assertEquals(MoveLabel.GOOD, AnalysisLogic.labelFor(0.0, false))
+    }
+
+    @Test
+    fun convertsUciScoreToWhitePerspective() {
+        val whiteToMove = AnalysisLogic.whiteEvalFromUci(
+            UciEvaluation(cp = 42, mate = null, bestMoveUci = "e2e4", pv = emptyList(), depth = 12),
+            whiteToMove = true,
+        )
+        assertEquals(42, whiteToMove.cp)
+        assertNull(whiteToMove.mate)
+        assertEquals("+0.42", whiteToMove.evalText())
+        assertTrue(abs(whiteToMove.winPct() - AnalysisLogic.winPctWhite(42)) < 1e-9)
+
+        val blackToMove = AnalysisLogic.whiteEvalFromUci(
+            UciEvaluation(cp = 42, mate = null, bestMoveUci = "e7e5", pv = emptyList(), depth = 12),
+            whiteToMove = false,
+        )
+        assertEquals(-42, blackToMove.cp)
+        assertEquals("-0.42", blackToMove.evalText())
+        assertEquals("e7e5", blackToMove.bestMoveUci)
+
+        val blackMate = AnalysisLogic.whiteEvalFromUci(
+            UciEvaluation(cp = null, mate = 3, bestMoveUci = "d8h4", pv = emptyList(), depth = 10),
+            whiteToMove = false,
+        )
+        assertEquals(-3, blackMate.mate)
+        assertEquals("-M3", blackMate.evalText())
+        assertTrue(blackMate.winPct() < 1.0)
+
+        val whiteMate = AnalysisLogic.whiteEvalFromUci(
+            UciEvaluation(cp = null, mate = 2, bestMoveUci = "a1a8", pv = emptyList(), depth = 10),
+            whiteToMove = true,
+        )
+        assertEquals("M2", whiteMate.evalText())
+        assertTrue(whiteMate.winPct() > 99.0)
+    }
+
+    @Test
+    fun assessesMovesForBothSides() {
+        val before = WhiteEval(cp = 0, mate = null, bestMoveUci = "e2e4", depth = 12)
+        val afterBest = WhiteEval(cp = 35, mate = null, bestMoveUci = "e7e5", depth = 12)
+        val best = AnalysisLogic.assessMove(SIDE_WHITE, "e2e4", before, afterBest)
+        assertTrue(best.playedBest)
+        assertEquals(0.0, best.winDrop, 1e-9)
+        assertEquals(MoveLabel.BEST, best.label)
+        assertEquals(100.0, best.accuracy, 0.001)
+
+        val afterGood = WhiteEval(cp = -30, mate = null, bestMoveUci = "e7e5", depth = 12)
+        val good = AnalysisLogic.assessMove(SIDE_WHITE, "d2d4", before, afterGood)
+        assertTrue(!good.playedBest)
+        assertTrue(good.winDrop > 0 && good.winDrop < 5)
+        assertEquals(MoveLabel.GOOD, good.label)
+
+        val blunderEval = WhiteEval(cp = 500, mate = null, bestMoveUci = "e2e4", depth = 12)
+        val blunderBefore = WhiteEval(cp = 0, mate = null, bestMoveUci = "f2f3", depth = 12)
+        val blunder = AnalysisLogic.assessMove(SIDE_BLACK, "g7g5", blunderBefore, blunderEval)
+        // Black's win chance dropped from 50% to ~31%, a blunder.
+        assertEquals(MoveLabel.BLUNDER, blunder.label)
+        assertTrue(blunder.winDrop >= 15.0)
+    }
+
+    @Test
+    fun bestMoveSanConvertsUci() {
+        val board = ChessBoard.fromFen(ChessBoard.START_FEN)
+        assertEquals("e4", AnalysisLogic.bestMoveSan(board, "e2e4"))
+        assertEquals("Nf3", AnalysisLogic.bestMoveSan(board, "g1f3"))
+        assertNull(AnalysisLogic.bestMoveSan(board, "e2e5"))
+        assertNull(AnalysisLogic.bestMoveSan(board, null))
+
+        val promoBoard = ChessBoard.fromFen("4k3/P7/8/8/8/8/8/4K3 w - - 0 1")
+        assertEquals("a8=Q+", AnalysisLogic.bestMoveSan(promoBoard, "a7a8q"))
+    }
+
+    @Test
+    fun summaryCountsLabelsPhasesAndWorstMoves() {
+        val moves = listOf(
+            move(1, 1, SIDE_WHITE, "e4", MoveLabel.BEST, 100.0, 0.0),
+            move(2, 1, SIDE_BLACK, "e5", MoveLabel.GOOD, 90.0, 2.0),
+            move(3, 2, SIDE_WHITE, "Qh5", MoveLabel.INACCURACY, 70.0, 6.0),
+            move(4, 2, SIDE_BLACK, "Nc6", MoveLabel.MISTAKE, 70.0, 11.0),
+            move(5, 10, SIDE_WHITE, "Bc4", MoveLabel.MISTAKE, 60.0, 12.0),
+            move(6, 11, SIDE_BLACK, "Nf6", MoveLabel.BLUNDER, 20.0, 30.0),
+            move(7, 25, SIDE_WHITE, "Qxf7", MoveLabel.BLUNDER, 10.0, 40.0),
+            move(8, 35, SIDE_WHITE, "Ke2", MoveLabel.MISTAKE, 50.0, 15.5),
+        )
+        val result = AnalysisResult(
+            id = "test",
+            source = "PGN",
+            title = "Test",
+            whiteName = "White",
+            blackName = "Black",
+            result = "1-0",
+            playedAt = 0,
+            pgn = "",
+            perspective = SIDE_WHITE,
+            depth = 12,
+            frames = listOf(ReviewFrame(0, ChessBoard.START_FEN, null, "0.00", 50.0, null)),
+            moves = moves,
+            createdAt = 0,
+        )
+
+        val white = AnalysisLogic.summaryFor(result, SIDE_WHITE)
+        assertEquals(1, white.labelCounts[MoveLabel.BEST])
+        assertEquals(0, white.labelCounts[MoveLabel.GOOD])
+        assertEquals(1, white.labelCounts[MoveLabel.INACCURACY])
+        assertEquals(2, white.labelCounts[MoveLabel.MISTAKE])
+        assertEquals(1, white.labelCounts[MoveLabel.BLUNDER])
+        assertEquals((100.0 + 70.0 + 60.0 + 10.0 + 50.0) / 5.0, white.accuracy!!, 1e-9)
+        assertEquals(1, white.phases.opening) // Bc4 at move 10
+        assertEquals(1, white.phases.middlegame) // Qxf7 at move 25
+        assertEquals(1, white.phases.endgame) // Ke2 at move 35
+        assertEquals(listOf(40.0, 15.5, 12.0, 6.0), white.worstMoves.map { it.winDrop })
+
+        val black = AnalysisLogic.summaryFor(result, SIDE_BLACK)
+        assertEquals((90.0 + 70.0 + 20.0) / 3.0, black.accuracy!!, 1e-9)
+        assertEquals(1, black.phases.opening) // Nc6 at move 2
+        assertEquals(1, black.phases.middlegame) // Nf6 at move 11
+    }
+
+    @Test
+    fun buildsPgnFromBoardMovesRoundTrip() {
+        val (pgn, result) = PgnBuilder.fromBoardMoves(
+            ucis = listOf("e2e4", "e7e5", "g1f3", "b8c6"),
+            date = "2026.12.23",
+        )
+        assertEquals("*", result)
+        assertTrue(pgn.contains("1. e4 e5 2. Nf3 Nc6"))
+        val parsed = PgnParser.parse(pgn)
+        assertEquals(listOf("e4", "e5", "Nf3", "Nc6"), parsed.moves.map { it.san })
+    }
+
+    private fun move(
+        ply: Int,
+        number: Int,
+        side: String,
+        san: String,
+        label: String,
+        accuracy: Double,
+        drop: Double,
+    ) = MoveAnalysis(
+        ply = ply,
+        moveNumber = number,
+        side = side,
+        san = san,
+        uci = "e2e4",
+        label = label,
+        accuracy = accuracy,
+        winDrop = drop,
+        winWhiteBefore = 50.0,
+        winWhiteAfter = 50.0 - drop,
+        evalText = "0.00",
+        bestWasUci = "e2e4",
+        bestWasSan = "e4",
+    )
+}

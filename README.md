@@ -1,0 +1,66 @@
+# Chess Diary
+
+Native Kotlin + Jetpack Compose Android app for reviewing chess games on-device with Stockfish 19.
+
+## What it does
+
+- Fetch recent chess.com games by username.
+- Paste a PGN and choose whether to review from White's or Black's perspective.
+- Play moves on an interactive board, then analyse that game.
+- Review saved games with:
+  - accuracy for either side,
+  - `Best` / `Good` / `Inaccuracy` / `Mistake` / `Blunder` labels,
+  - worst-move list,
+  - mistake + blunder counts by game phase,
+  - full move list,
+  - eval bar, last-move highlight and best-move arrow.
+- Analysis runs on-device in a bundled arm64 Stockfish process and can be cancelled.
+- Analysed games are stored locally in Room.
+- Light and dark themes use a minimal white / near-black design with Inter, pill buttons and thin borders.
+
+## Engine packaging
+
+The Stockfish 19 arm64 executable is bundled at:
+
+```
+app/src/main/jniLibs/arm64-v8a/libstockfish.so
+```
+
+`useLegacyPackaging = true` extracts it into `nativeLibraryDir`, and `UciEngine` launches it as a child process and talks UCI over stdin/stdout. No JNI, localhost server, or Termux runtime is needed.
+
+Only arm64 Android devices are supported by this APK. The engine binary is about 97 MB; the debug APK is correspondingly large.
+
+## Build locally
+
+Requirements: JDK 17, Android SDK platform 34, build-tools 34.0.0, and an arm64 host to run the real-engine integration tests.
+
+```bash
+./gradlew testDebugUnitTest assembleDebug
+```
+
+The debug APK is written to:
+
+```
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+On Termux, `aapt2` may need to be overridden on the command line:
+
+```bash
+./gradlew testDebugUnitTest assembleDebug \
+  -Pandroid.aapt2FromMavenOverride=/data/data/com.termux/files/usr/bin/aapt2
+```
+
+## GitHub Actions
+
+`.github/workflows/android-debug.yml` runs the unit tests, builds the debug APK, checks that `lib/arm64-v8a/libstockfish.so` is packaged, and uploads the APK as the `chess-diary-debug-apk` artifact.
+
+The real-engine tests are skipped automatically on non-arm64 runners; the rest of the unit tests run on the standard x86_64 GitHub runner.
+
+## Install
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Or copy the APK to an arm64 Android device and open it to sideload it.
