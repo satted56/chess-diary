@@ -112,6 +112,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.asCoroutineDispatcher()
     private val analyzer = GameAnalyzer(engine)
     private val chessComClient = ChessComClient()
+    private val moveFeedback = MoveFeedback(application)
 
     private val _chessCom = MutableStateFlow(ChessComUiState())
     val chessCom: StateFlow<ChessComUiState> = _chessCom.asStateFlow()
@@ -335,6 +336,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             error = null,
         )
         _board.value = newState
+        moveFeedback.onMoveMade()
         scheduleLiveEval(newState)
     }
 
@@ -613,6 +615,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fetchJob?.cancel()
         analysisJob?.cancel()
         liveEvalJob?.cancel()
+        moveFeedback.release()
         engine.close()
         engineDispatcher.close()
         super.onCleared()

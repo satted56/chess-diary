@@ -9,13 +9,15 @@ Native Kotlin + Jetpack Compose Android app for reviewing chess games on-device 
 - Play moves on an interactive board, then analyse that game.
 - Review saved games with:
   - accuracy for either side,
-  - `Best` / `Good` / `Inaccuracy` / `Mistake` / `Blunder` labels,
+  - `Brilliant` / `Best` / `Good` / `Inaccuracy` / `Mistake` / `Blunder` labels,
+  - coloured last-move highlights and classification badges on the board,
   - worst-move list,
   - mistake + blunder counts by game phase,
   - full move list,
-  - eval bar, last-move highlight and best-move arrow.
+  - eval bar and a chunky translucent cyan best-move arrow.
 - Analysis runs on-device in a bundled arm64 Stockfish process and can be cancelled.
 - Analysed games are stored locally in Room.
+- Classic black-and-white board with a white coordinate frame; moves played on the interactive board give a slight vibration and a soft "tup" sound.
 - Light and dark themes use a minimal white / near-black design with Inter, pill buttons and thin borders.
 
 ## Engine packaging

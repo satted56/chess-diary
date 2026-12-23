@@ -3,6 +3,7 @@ package com.chessdiary.app.analysis
 import com.chessdiary.app.engine.UciEvaluation
 import java.util.Locale
 import kotlin.math.exp
+import kotlin.math.roundToInt
 
 /** White-perspective evaluation ready for storage and UI. */
 data class WhiteEval(
@@ -51,6 +52,33 @@ object AnalysisLogic {
     fun accuracyForDrop(drop: Double): Double =
         (103.1668 * exp(-0.04354 * drop.coerceAtLeast(0.0)) - 3.1669).coerceIn(0.0, 100.0)
 
+    private val ELO_CURVE = listOf(
+        0.0 to 250,
+        50.0 to 300,
+        60.0 to 550,
+        70.0 to 900,
+        80.0 to 1350,
+        85.0 to 1600,
+        90.0 to 2000,
+        95.0 to 2400,
+        100.0 to 2800,
+    )
+
+    /** Rough performance-rating estimate derived from a side's average accuracy. */
+    fun estimatedElo(accuracy: Double?): Int? {
+        if (accuracy == null || accuracy.isNaN()) return null
+        val value = accuracy.coerceIn(0.0, 100.0)
+        for (index in 0 until ELO_CURVE.lastIndex) {
+            val (a0, e0) = ELO_CURVE[index]
+            val (a1, e1) = ELO_CURVE[index + 1]
+            if (value <= a1) {
+                val t = if (a1 == a0) 0.0 else (value - a0) / (a1 - a0)
+                return (e0 + (e1 - e0) * t).roundToInt()
+            }
+        }
+        return ELO_CURVE.last().second
+    }
+
     /** Thresholds ported from chess_app.py / app.py: 15 / 10 / 5 win-% drop. */
     fun labelFor(drop: Double, playedBest: Boolean): String = when {
         drop >= 15.0 -> MoveLabel.BLUNDER
@@ -58,6 +86,50 @@ object AnalysisLogic {
         drop >= 5.0 -> MoveLabel.INACCURACY
         playedBest -> MoveLabel.BEST
         else -> MoveLabel.GOOD
+    }
+
+    private fun pieceValue(piece: Char): Int = when (piece.uppercaseChar()) {
+        'P' -> 1
+        'N', 'B' -> 3
+        'R' -> 5
+        'Q' -> 9
+        'K' -> 100
+        else -> 0
+    }
+
+    /**
+     * A brilliant move is the engine's top choice while deliberately offering material
+     * (a piece sacrifice) and still leaving the mover at least equal. For example Bxh7+
+     * where the bishop can be captured by the king and the attack is still strong.
+     */
+    fun isBrilliantMove(
+        before: ChessBoard,
+        move: ChessMove,
+        playedBest: Boolean,
+        winDrop: Double,
+        moverWinAfter: Double,
+    ): Boolean {
+        if (!playedBest || winDrop > 0.05) return false
+        if (moverWinAfter < 50.0) return false
+        val movedPiece = before.pieceAt(move.from)
+        if (movedPiece.uppercaseChar() == 'K') return false
+        val after = before.applyMove(move)
+        if (after.isCheckmate() || after.isStalemate()) return false
+        val capturedValue = pieceValue(before.pieceAt(move.to)).let { if (it >= 100) 0 else it }
+        val movedValue = pieceValue(after.pieceAt(move.to))
+        if (movedValue < 3) return false
+
+        var worstNetForMover = Int.MAX_VALUE
+        var opponentCanCapture = false
+        for (capture in after.legalMoves().filter { it.to == move.to }) {
+            val attackerValue = pieceValue(after.pieceAt(capture.from)).let { if (it >= 100) 0 else it }
+            opponentCanCapture = true
+            val afterCapture = after.applyMove(capture)
+            val canRecapture = afterCapture.legalMoves().any { it.to == move.to }
+            val netForMover = capturedValue - movedValue + if (canRecapture) attackerValue else 0
+            if (netForMover < worstNetForMover) worstNetForMover = netForMover
+        }
+        return opponentCanCapture && worstNetForMover <= -2
     }
 
     fun whiteEvalFromUci(eval: UciEvaluation, whiteToMove: Boolean): WhiteEval {

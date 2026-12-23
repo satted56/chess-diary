@@ -1,5 +1,8 @@
 package com.chessdiary.app.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,7 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,11 +30,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
@@ -38,10 +44,15 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.chessdiary.app.analysis.ChessBoard
 import com.chessdiary.app.analysis.ChessMove
+import com.chessdiary.app.analysis.MoveLabel
 import com.chessdiary.app.analysis.parseSquare
 import com.chessdiary.app.ui.theme.CDTheme
 import com.chessdiary.app.ui.theme.ChessDiaryColors
+import kotlin.math.floor
 import kotlin.math.hypot
+
+/** Fraction of the board's side reserved for the coordinate frame on each side. */
+private const val FRAME_FRACTION = 0.062f
 
 private fun isLightSquare(square: Int): Boolean = ((square % 8) + (square / 8)) % 2 == 1
 
@@ -61,6 +72,64 @@ private fun squareAtView(col: Int, row: Int, flipped: Boolean): Int {
     return rank * 8 + file
 }
 
+private fun labelBadgeText(label: String): String? = when (label) {
+    MoveLabel.BRILLIANT -> "!!"
+    MoveLabel.BEST -> "★"
+    MoveLabel.GOOD -> "✓"
+    MoveLabel.INACCURACY -> "?!"
+    MoveLabel.MISTAKE -> "?"
+    MoveLabel.BLUNDER -> "??"
+    else -> null
+}
+
+private fun squareCenter(
+    square: Int,
+    flipped: Boolean,
+    gridX: Float,
+    gridY: Float,
+    cell: Float,
+): Offset = Offset(
+    gridX + (viewCol(square, flipped) + 0.5f) * cell,
+    gridY + (viewRow(square, flipped) + 0.5f) * cell,
+)
+
+private fun DrawScope.drawPieceGlyph(
+    piece: Char,
+    center: Offset,
+    cell: Float,
+    textMeasurer: TextMeasurer,
+    style: TextStyle,
+) {
+    val glyph = when (piece.uppercaseChar()) {
+        'K' -> "♚"
+        'Q' -> "♛"
+        'R' -> "♜"
+        'B' -> "♝"
+        'N' -> "♞"
+        else -> "♟"
+    }
+    val layout = textMeasurer.measure(glyph, style = style)
+    val topLeft = Offset(
+        center.x - layout.size.width / 2f,
+        center.y - layout.size.height / 2f + cell * 0.015f,
+    )
+    val whitePiece = piece.isUpperCase()
+    val fill = if (whitePiece) Color(0xFFFFFFFF) else Color(0xFF0A0A0A)
+    val outline = if (whitePiece) Color(0xFF0A0A0A) else Color(0xFFF5F5F0)
+    val r = cell * 0.032f
+    for (dx in listOf(-r, 0f, r)) {
+        for (dy in listOf(-r, 0f, r)) {
+            if (dx == 0f && dy == 0f) continue
+            drawText(
+                textLayoutResult = layout,
+                color = outline,
+                topLeft = Offset(topLeft.x + dx, topLeft.y + dy),
+            )
+        }
+    }
+    drawText(textLayoutResult = layout, color = fill, topLeft = topLeft)
+}
+
 @Composable
 fun ChessBoardView(
     board: ChessBoard,
@@ -69,6 +138,7 @@ fun ChessBoardView(
     selected: Int? = null,
     legalTargets: List<ChessMove> = emptyList(),
     lastMoveUci: String? = null,
+    lastMoveLabel: String? = null,
     bestMoveUci: String? = null,
     interactive: Boolean = true,
     onSquareTap: (Int) -> Unit = {},
@@ -76,13 +146,30 @@ fun ChessBoardView(
     val colors = CDTheme.colors
     val textMeasurer = rememberTextMeasurer()
     val currentTap by rememberUpdatedState(onSquareTap)
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(6.dp)
+
+    // Slide the piece from its source square to its destination whenever the
+    // displayed last move changes (interactive play and review navigation).
+    val moveAnim = remember { Animatable(1f) }
+    LaunchedEffect(lastMoveUci) {
+        val from = lastMoveUci?.take(2)?.lowercase()?.let(::parseSquare)
+        val to = lastMoveUci?.drop(2)?.take(2)?.lowercase()?.let(::parseSquare)
+        if (from != null && to != null && from != to && lastMoveUci.length >= 4) {
+            moveAnim.snapTo(0f)
+            moveAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+            )
+        } else {
+            moveAnim.snapTo(1f)
+        }
+    }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(colors.boardLight)
-            .border(1.dp, colors.border, shape)
+            .background(colors.boardFrame)
+            .border(1.5.dp, colors.boardFrameText, shape)
             .semantics { contentDescription = "Chess board" }
             .pointerInput(flipped, interactive) {
                 if (!interactive) return@pointerInput
@@ -91,8 +178,11 @@ fun ChessBoardView(
                     if (side <= 0f) return@detectTapGestures
                     val ox = (size.width - side) / 2f
                     val oy = (size.height - side) / 2f
-                    val col = ((offset.x - ox) / side * 8f).toInt()
-                    val row = ((offset.y - oy) / side * 8f).toInt()
+                    val margin = side * FRAME_FRACTION
+                    val cell = (side - margin * 2f) / 8f
+                    if (cell <= 0f) return@detectTapGestures
+                    val col = floor((offset.x - ox - margin) / cell).toInt()
+                    val row = floor((offset.y - oy - margin) / cell).toInt()
                     if (col in 0..7 && row in 0..7) {
                         currentTap(squareAtView(col, row, flipped))
                     }
@@ -103,29 +193,82 @@ fun ChessBoardView(
             val side = minOf(size.width, size.height)
             val originX = (size.width - side) / 2f
             val originY = (size.height - side) / 2f
-            val cell = side / 8f
+            val margin = side * FRAME_FRACTION
+            val cell = (side - margin * 2f) / 8f
+            val gridX = originX + margin
+            val gridY = originY + margin
+            val gridSize = cell * 8f
 
-            // Squares.
+            // Classic black-and-white squares.
             for (row in 0..7) {
                 for (col in 0..7) {
                     val square = squareAtView(col, row, flipped)
                     drawRect(
                         color = if (isLightSquare(square)) colors.boardLight else colors.boardDark,
-                        topLeft = Offset(originX + col * cell, originY + row * cell),
+                        topLeft = Offset(gridX + col * cell, gridY + row * cell),
                         size = Size(cell, cell),
                     )
                 }
             }
 
-            // Last move highlight.
+            // Frame coordinates (A-H top/bottom, 1-8 left/right).
+            val coordinateStyle = TextStyle(
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = (margin * 0.60f).toSp(),
+            )
+            for (col in 0..7) {
+                val file = if (flipped) 7 - col else col
+                val layout = textMeasurer.measure(('A' + file).toString(), style = coordinateStyle)
+                val x = gridX + (col + 0.5f) * cell - layout.size.width / 2f
+                drawText(
+                    textLayoutResult = layout,
+                    color = colors.boardFrameText,
+                    topLeft = Offset(x, gridY - margin * 0.5f - layout.size.height / 2f),
+                )
+                drawText(
+                    textLayoutResult = layout,
+                    color = colors.boardFrameText,
+                    topLeft = Offset(x, gridY + gridSize + margin * 0.5f - layout.size.height / 2f),
+                )
+            }
+            for (row in 0..7) {
+                val rank = if (flipped) row + 1 else 8 - row
+                val layout = textMeasurer.measure(rank.toString(), style = coordinateStyle)
+                val y = gridY + (row + 0.5f) * cell - layout.size.height / 2f
+                drawText(
+                    textLayoutResult = layout,
+                    color = colors.boardFrameText,
+                    topLeft = Offset(gridX - margin * 0.5f - layout.size.width / 2f, y),
+                )
+                drawText(
+                    textLayoutResult = layout,
+                    color = colors.boardFrameText,
+                    topLeft = Offset(gridX + gridSize + margin * 0.5f - layout.size.width / 2f, y),
+                )
+            }
+            // Thin border around the 8x8 grid.
+            drawRect(
+                color = colors.boardFrameText,
+                topLeft = Offset(gridX, gridY),
+                size = Size(gridSize, gridSize),
+                style = Stroke(width = cell * 0.045f),
+            )
+
+            // Last move highlight, tinted by the move classification when known.
             val lastFrom = lastMoveUci?.take(2)?.let(::parseSquare)
             val lastTo = lastMoveUci?.drop(2)?.take(2)?.let(::parseSquare)
+            val highlightColor = if (lastMoveLabel != null) {
+                colors.labelHighlight(lastMoveLabel).copy(alpha = 0.62f)
+            } else {
+                colors.boardHighlight
+            }
             for (square in listOfNotNull(lastFrom, lastTo)) {
                 drawRect(
-                    color = colors.boardHighlight,
+                    color = highlightColor,
                     topLeft = Offset(
-                        originX + viewCol(square, flipped) * cell,
-                        originY + viewRow(square, flipped) * cell,
+                        gridX + viewCol(square, flipped) * cell,
+                        gridY + viewRow(square, flipped) * cell,
                     ),
                     size = Size(cell, cell),
                 )
@@ -136,8 +279,8 @@ fun ChessBoardView(
                 drawRect(
                     color = colors.boardSelected,
                     topLeft = Offset(
-                        originX + viewCol(selected, flipped) * cell,
-                        originY + viewRow(selected, flipped) * cell,
+                        gridX + viewCol(selected, flipped) * cell,
+                        gridY + viewRow(selected, flipped) * cell,
                     ),
                     size = Size(cell, cell),
                 )
@@ -148,8 +291,8 @@ fun ChessBoardView(
                 val king = board.kingSquare(board.sideToMove == 'w')
                 if (king != null) {
                     val center = Offset(
-                        originX + (viewCol(king, flipped) + 0.5f) * cell,
-                        originY + (viewRow(king, flipped) + 0.5f) * cell,
+                        gridX + (viewCol(king, flipped) + 0.5f) * cell,
+                        gridY + (viewRow(king, flipped) + 0.5f) * cell,
                     )
                     drawCircle(
                         color = colors.boardCheck,
@@ -164,11 +307,11 @@ fun ChessBoardView(
             for (move in legalTargets) {
                 val target = move.to
                 val center = Offset(
-                    originX + (viewCol(target, flipped) + 0.5f) * cell,
-                    originY + (viewRow(target, flipped) + 0.5f) * cell,
+                    gridX + (viewCol(target, flipped) + 0.5f) * cell,
+                    gridY + (viewRow(target, flipped) + 0.5f) * cell,
                 )
                 val light = isLightSquare(target)
-                val hintColor = if (light) Color(0x8A2F2F2B) else Color(0xA6F6F6F0)
+                val hintColor = if (light) Color(0x9923211D) else Color(0xB8F6F6F0)
                 val isCapture = board.pieceAt(target) != '.' || move.isEnPassant
                 if (isCapture) {
                     drawCircle(
@@ -186,93 +329,87 @@ fun ChessBoardView(
                 }
             }
 
-            // Coordinates, drawn before pieces so pieces remain dominant.
-            val coordinateStyle = TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = (cell * 0.15f).toSp(),
-            )
-            for (col in 0..7) {
-                val square = squareAtView(col, 7, flipped)
-                val layout = textMeasurer.measure(('a' + (square % 8)).toString(), style = coordinateStyle)
-                val color = if (isLightSquare(square)) Color(0xCC35352F) else Color(0xE6F8F8F2)
-                drawText(
-                    textLayoutResult = layout,
-                    color = color,
-                    topLeft = Offset(
-                        originX + col * cell + cell * 0.055f,
-                        originY + 8 * cell - layout.size.height - cell * 0.035f,
-                    ),
-                )
-            }
-            for (row in 0..7) {
-                val square = squareAtView(0, row, flipped)
-                val layout = textMeasurer.measure(('1' + (square / 8)).toString(), style = coordinateStyle)
-                val color = if (isLightSquare(square)) Color(0xCC35352F) else Color(0xE6F8F8F2)
-                drawText(
-                    textLayoutResult = layout,
-                    color = color,
-                    topLeft = Offset(
-                        originX + cell * 0.055f,
-                        originY + row * cell + cell * 0.035f,
-                    ),
-                )
-            }
-
-            // Pieces: solid glyphs, white pieces get a dark outline for contrast.
+            // Pieces: white pieces get a dark outline, black pieces a light outline so
+            // they stay readable on both the white and black squares.
             val pieceStyle = TextStyle(
                 fontFamily = FontFamily.Default,
                 fontWeight = FontWeight.Normal,
                 fontSize = (cell * 0.72f).toSp(),
             )
+            val animProgress = moveAnim.value
+            val animating = animProgress < 1f && lastFrom != null && lastTo != null
+            var castleRookFrom: Int? = null
+            var castleRookTo: Int? = null
+            if (animating && lastFrom != null && lastTo != null) {
+                val movedPiece = board.pieceAt(lastTo)
+                if (movedPiece.uppercaseChar() == 'K' && kotlin.math.abs((lastTo % 8) - (lastFrom % 8)) == 2) {
+                    if (lastTo > lastFrom) {
+                        castleRookFrom = lastTo + 1
+                        castleRookTo = lastTo - 1
+                    } else {
+                        castleRookFrom = lastTo - 2
+                        castleRookTo = lastTo + 1
+                    }
+                }
+            }
+            val hiddenSquares = if (animating) setOfNotNull(lastTo, castleRookTo) else emptySet()
             for (square in 0 until 64) {
+                if (square in hiddenSquares) continue
                 val piece = board.pieceAt(square)
                 if (piece == '.') continue
-                val glyph = when (piece.uppercaseChar()) {
-                    'K' -> "♚"
-                    'Q' -> "♛"
-                    'R' -> "♜"
-                    'B' -> "♝"
-                    'N' -> "♞"
-                    else -> "♟"
-                }
-                val layout = textMeasurer.measure(glyph, style = pieceStyle)
-                val centerX = originX + (viewCol(square, flipped) + 0.5f) * cell
-                val centerY = originY + (viewRow(square, flipped) + 0.5f) * cell
-                val topLeft = Offset(
-                    centerX - layout.size.width / 2f,
-                    centerY - layout.size.height / 2f + cell * 0.015f,
+                drawPieceGlyph(
+                    piece = piece,
+                    center = squareCenter(square, flipped, gridX, gridY, cell),
+                    cell = cell,
+                    textMeasurer = textMeasurer,
+                    style = pieceStyle,
                 )
-                if (piece.isUpperCase()) {
-                    val outline = Color(0xFF181816)
-                    val r = cell * 0.034f
-                    for (dx in listOf(-r, 0f, r)) {
-                        for (dy in listOf(-r, 0f, r)) {
-                            if (dx == 0f && dy == 0f) continue
-                            drawText(
-                                textLayoutResult = layout,
-                                color = outline,
-                                topLeft = Offset(topLeft.x + dx, topLeft.y + dy),
-                            )
-                        }
+            }
+
+            // Sliding piece (plus castling rook) while the move animation runs.
+            if (animating && lastFrom != null && lastTo != null) {
+                val movedPiece = board.pieceAt(lastTo)
+                if (movedPiece != '.') {
+                    val from = squareCenter(lastFrom, flipped, gridX, gridY, cell)
+                    val to = squareCenter(lastTo, flipped, gridX, gridY, cell)
+                    val center = Offset(
+                        from.x + (to.x - from.x) * animProgress,
+                        from.y + (to.y - from.y) * animProgress,
+                    )
+                    drawCircle(
+                        color = Color(0x22000000),
+                        radius = cell * 0.30f,
+                        center = Offset(center.x + cell * 0.02f, center.y + cell * 0.07f),
+                    )
+                    drawPieceGlyph(movedPiece, center, cell, textMeasurer, pieceStyle)
+                }
+                val rookFrom = castleRookFrom
+                val rookTo = castleRookTo
+                if (rookFrom != null && rookTo != null) {
+                    val rook = board.pieceAt(rookTo)
+                    if (rook != '.') {
+                        val from = squareCenter(rookFrom, flipped, gridX, gridY, cell)
+                        val to = squareCenter(rookTo, flipped, gridX, gridY, cell)
+                        val center = Offset(
+                            from.x + (to.x - from.x) * animProgress,
+                            from.y + (to.y - from.y) * animProgress,
+                        )
+                        drawPieceGlyph(rook, center, cell, textMeasurer, pieceStyle)
                     }
-                    drawText(textLayoutResult = layout, color = Color(0xFFFCFCFA), topLeft = topLeft)
-                } else {
-                    drawText(textLayoutResult = layout, color = Color(0xFF151513), topLeft = topLeft)
                 }
             }
 
-            // Best-move arrow.
+            // Best-move arrow: chunky translucent cyan arrow like chess.com.
             val arrowFrom = bestMoveUci?.take(2)?.lowercase()?.let(::parseSquare)
             val arrowTo = bestMoveUci?.drop(2)?.take(2)?.lowercase()?.let(::parseSquare)
             if (arrowFrom != null && arrowTo != null && arrowFrom != arrowTo) {
                 val start = Offset(
-                    originX + (viewCol(arrowFrom, flipped) + 0.5f) * cell,
-                    originY + (viewRow(arrowFrom, flipped) + 0.5f) * cell,
+                    gridX + (viewCol(arrowFrom, flipped) + 0.5f) * cell,
+                    gridY + (viewRow(arrowFrom, flipped) + 0.5f) * cell,
                 )
                 val end = Offset(
-                    originX + (viewCol(arrowTo, flipped) + 0.5f) * cell,
-                    originY + (viewRow(arrowTo, flipped) + 0.5f) * cell,
+                    gridX + (viewCol(arrowTo, flipped) + 0.5f) * cell,
+                    gridY + (viewRow(arrowTo, flipped) + 0.5f) * cell,
                 )
                 val dx = end.x - start.x
                 val dy = end.y - start.y
@@ -280,36 +417,51 @@ fun ChessBoardView(
                 if (length > 1f) {
                     val ux = dx / length
                     val uy = dy / length
-                    val headLength = cell * 0.31f
-                    val headWidth = cell * 0.20f
-                    val base = Offset(end.x - ux * headLength, end.y - uy * headLength)
-                    val lineEnd = Offset(end.x - ux * headLength * 0.62f, end.y - uy * headLength * 0.62f)
                     val px = -uy
                     val py = ux
-
-                    // Subtle shadow for contrast on both square colours.
-                    drawLine(
-                        color = Color(0x33000000),
-                        start = start,
-                        end = lineEnd,
-                        strokeWidth = cell * 0.16f,
-                        cap = StrokeCap.Round,
-                    )
-                    drawLine(
-                        color = colors.boardArrow,
-                        start = start,
-                        end = lineEnd,
-                        strokeWidth = cell * 0.105f,
-                        cap = StrokeCap.Round,
-                    )
-                    val head = Path().apply {
-                        moveTo(end.x, end.y)
-                        lineTo(base.x + px * headWidth, base.y + py * headWidth)
-                        lineTo(base.x - px * headWidth, base.y - py * headWidth)
+                    val shaftHalf = cell * 0.085f
+                    val headHalf = cell * 0.27f
+                    val headLength = cell * 0.42f
+                    val tail = Offset(start.x + ux * cell * 0.04f, start.y + uy * cell * 0.04f)
+                    val tip = Offset(end.x - ux * cell * 0.02f, end.y - uy * cell * 0.02f)
+                    val base = Offset(tip.x - ux * headLength, tip.y - uy * headLength)
+                    val arrow = Path().apply {
+                        moveTo(tail.x + px * shaftHalf, tail.y + py * shaftHalf)
+                        lineTo(base.x + px * shaftHalf, base.y + py * shaftHalf)
+                        lineTo(base.x + px * headHalf, base.y + py * headHalf)
+                        lineTo(tip.x, tip.y)
+                        lineTo(base.x - px * headHalf, base.y - py * headHalf)
+                        lineTo(base.x - px * shaftHalf, base.y - py * shaftHalf)
+                        lineTo(tail.x - px * shaftHalf, tail.y - py * shaftHalf)
                         close()
                     }
-                    drawPath(head, colors.boardArrow)
+                    drawPath(arrow, colors.boardArrow.copy(alpha = 0.84f))
                 }
+            }
+
+            // Classification badge (!!, ★, ✓, ?!, ?, ??) on the destination square.
+            val badgeText = lastMoveLabel?.let(::labelBadgeText)
+            if (badgeText != null && lastTo != null) {
+                val cx = gridX + (viewCol(lastTo, flipped) + 1f) * cell - cell * 0.06f
+                val cy = gridY + viewRow(lastTo, flipped) * cell + cell * 0.06f
+                val r = cell * 0.20f
+                val badgeColor = colors.labelHighlight(lastMoveLabel)
+                drawCircle(color = Color.White, radius = r + cell * 0.035f, center = Offset(cx, cy))
+                drawCircle(color = badgeColor, radius = r, center = Offset(cx, cy))
+                val badgeStyle = TextStyle(
+                    fontFamily = FontFamily.Default,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (if (badgeText.length > 1) cell * 0.21f else cell * 0.27f).toSp(),
+                )
+                val badgeLayout = textMeasurer.measure(badgeText, style = badgeStyle)
+                drawText(
+                    textLayoutResult = badgeLayout,
+                    color = Color.White,
+                    topLeft = Offset(
+                        cx - badgeLayout.size.width / 2f,
+                        cy - badgeLayout.size.height / 2f,
+                    ),
+                )
             }
         }
     }
@@ -349,6 +501,7 @@ fun BoardWithEvalBar(
     selected: Int? = null,
     legalTargets: List<ChessMove> = emptyList(),
     lastMoveUci: String? = null,
+    lastMoveLabel: String? = null,
     bestMoveUci: String? = null,
     interactive: Boolean = true,
     onSquareTap: (Int) -> Unit = {},
@@ -373,6 +526,7 @@ fun BoardWithEvalBar(
                 selected = selected,
                 legalTargets = legalTargets,
                 lastMoveUci = lastMoveUci,
+                lastMoveLabel = lastMoveLabel,
                 bestMoveUci = bestMoveUci,
                 interactive = interactive,
                 onSquareTap = onSquareTap,

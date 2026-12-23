@@ -33,6 +33,10 @@ class AnalysisLogicTest {
         assertEquals(100.0, AnalysisLogic.accuracyForDrop(0.0), 0.001)
         assertEquals(0.0, AnalysisLogic.accuracyForDrop(200.0), 1e-6)
         assertEquals(79.82, AnalysisLogic.accuracyForDrop(5.0), 0.1)
+        assertEquals(250, AnalysisLogic.estimatedElo(0.0))
+        assertEquals(1350, AnalysisLogic.estimatedElo(80.0))
+        assertEquals(2800, AnalysisLogic.estimatedElo(100.0))
+        assertNull(AnalysisLogic.estimatedElo(null))
 
         assertEquals(MoveLabel.BLUNDER, AnalysisLogic.labelFor(15.0, false))
         assertEquals(MoveLabel.MISTAKE, AnalysisLogic.labelFor(14.99, false))
@@ -101,6 +105,58 @@ class AnalysisLogicTest {
         // Black's win chance dropped from 50% to ~31%, a blunder.
         assertEquals(MoveLabel.BLUNDER, blunder.label)
         assertTrue(blunder.winDrop >= 15.0)
+    }
+
+    @Test
+    fun detectsPieceSacrificeAsBrilliant() {
+        val board = ChessBoard.fromFen("6k1/7p/8/8/8/3B4/8/4K3 w - - 0 1")
+        val sacrifice = board.legalMoves().first { it.uci() == "d3h7" }
+        assertTrue(
+            AnalysisLogic.isBrilliantMove(
+                before = board,
+                move = sacrifice,
+                playedBest = true,
+                winDrop = 0.0,
+                moverWinAfter = 75.0,
+            )
+        )
+        assertTrue(
+            !AnalysisLogic.isBrilliantMove(board, sacrifice, playedBest = false, winDrop = 0.0, moverWinAfter = 75.0)
+        )
+        assertTrue(
+            !AnalysisLogic.isBrilliantMove(board, sacrifice, playedBest = true, winDrop = 0.0, moverWinAfter = 30.0)
+        )
+        val quiet = board.legalMoves().first { it.uci() == "e1f1" }
+        assertTrue(!AnalysisLogic.isBrilliantMove(board, quiet, playedBest = true, winDrop = 0.0, moverWinAfter = 75.0))
+    }
+
+    @Test
+    fun brilliantLabelIsCountedInSummary() {
+        assertTrue(MoveLabel.ALL.contains(MoveLabel.BRILLIANT))
+        val moves = listOf(
+            move(1, 1, SIDE_WHITE, "Nxf7", MoveLabel.BRILLIANT, 100.0, 0.0),
+            move(2, 1, SIDE_BLACK, "Kxf7", MoveLabel.GOOD, 95.0, 0.0),
+        )
+        val result = AnalysisResult(
+            id = "brilliant-test",
+            source = "PGN",
+            title = "Brilliant Test",
+            whiteName = "White",
+            blackName = "Black",
+            result = "*",
+            playedAt = 0,
+            pgn = "",
+            perspective = SIDE_WHITE,
+            depth = 12,
+            frames = listOf(ReviewFrame(0, ChessBoard.START_FEN, null, "0.00", 50.0, null)),
+            moves = moves,
+            createdAt = 0,
+        )
+        val white = AnalysisLogic.summaryFor(result, SIDE_WHITE)
+        assertEquals(1, white.labelCounts[MoveLabel.BRILLIANT])
+        assertEquals(0, white.labelCounts[MoveLabel.BEST])
+        val black = AnalysisLogic.summaryFor(result, SIDE_BLACK)
+        assertEquals(1, black.labelCounts[MoveLabel.GOOD])
     }
 
     @Test

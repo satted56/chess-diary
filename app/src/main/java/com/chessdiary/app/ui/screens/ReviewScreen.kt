@@ -70,6 +70,7 @@ import com.chessdiary.app.ui.components.ResultBadge
 import com.chessdiary.app.ui.components.SectionLabel
 import com.chessdiary.app.ui.components.SegmentedControl
 import com.chessdiary.app.ui.components.formatDateMillis
+import com.chessdiary.app.ui.components.formatElo
 import com.chessdiary.app.ui.components.formatOneDecimal
 import com.chessdiary.app.ui.components.formatPct
 import com.chessdiary.app.ui.components.formatSide
@@ -314,6 +315,7 @@ private fun ReviewContent(result: AnalysisResult) {
                     flipped = flipped,
                     winWhite = frame.winWhite,
                     lastMoveUci = frame.lastMoveUci,
+                    lastMoveLabel = move?.label,
                     bestMoveUci = frame.bestMoveUci,
                     interactive = false,
                 )
@@ -514,6 +516,26 @@ private fun ReviewContent(result: AnalysisResult) {
                         modifier = Modifier.padding(10.dp),
                     )
                 } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Spacer(Modifier.width(40.dp))
+                        MoveSideHeader(
+                            label = "White",
+                            white = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        MoveSideHeader(
+                            label = "Black",
+                            white = false,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = colors.border)
                     moveRows.forEachIndexed { index, row ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -561,6 +583,34 @@ private fun ReviewContent(result: AnalysisResult) {
                     .padding(top = 4.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun MoveSideHeader(
+    label: String,
+    white: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = CDTheme.colors
+    Row(
+        modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(if (white) Color.White else Color(0xFF111111))
+                .border(1.dp, colors.muted, CircleShape)
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.muted,
+            maxLines = 1,
+        )
     }
 }
 
@@ -621,6 +671,7 @@ private fun SummaryCard(
 ) {
     val colors = CDTheme.colors
     val accuracyText = formatPct(summary.accuracy)
+    val estimatedElo = AnalysisLogic.estimatedElo(summary.accuracy)
     val sideName = if (perspective == SIDE_BLACK) result.blackName else result.whiteName
     val sideRating = if (perspective == SIDE_BLACK) result.blackRating else result.whiteRating
 
@@ -667,6 +718,13 @@ private fun SummaryCard(
                     color = colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Estimated Elo ${formatElo(estimatedElo)}",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.text,
+                    maxLines = 1,
                 )
             }
             Column(horizontalAlignment = Alignment.End) {

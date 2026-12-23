@@ -10,13 +10,14 @@ const val SIDE_BLACK = "black"
 fun otherSide(side: String): String = if (side == SIDE_WHITE) SIDE_BLACK else SIDE_WHITE
 
 object MoveLabel {
+    const val BRILLIANT = "Brilliant"
     const val BEST = "Best"
     const val GOOD = "Good"
     const val INACCURACY = "Inaccuracy"
     const val MISTAKE = "Mistake"
     const val BLUNDER = "Blunder"
 
-    val ALL = listOf(BEST, GOOD, INACCURACY, MISTAKE, BLUNDER)
+    val ALL = listOf(BRILLIANT, BEST, GOOD, INACCURACY, MISTAKE, BLUNDER)
     val ERRORS = setOf(INACCURACY, MISTAKE, BLUNDER)
 }
 
