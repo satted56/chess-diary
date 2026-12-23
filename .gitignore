@@ -1,0 +1,17 @@
+# Gradle and Android build artifacts
+.gradle/
+.kotlin/
+build/
+app/build/
+app/.cxx/
+.externalNativeBuild/
+captures/
+*.iml
+
+# Local machine configuration
+local.properties
+chess-diary/
+
+# IDE and OS files
+.idea/
+.DS_Store
