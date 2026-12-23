@@ -18,8 +18,6 @@ fun formatRoundedPct(value: Double): String = "${value.roundToInt()}%"
 
 fun formatSignedEvalWin(drop: Double): String = "−${formatOneDecimal(abs(drop))}%"
 
-fun formatElo(elo: Int?): String = if (elo == null) "—" else String.format(Locale.US, "%,d", elo)
-
 fun displayResult(raw: String): String = when (raw) {
     "1-0" -> "1–0"
     "0-1" -> "0–1"

@@ -33,10 +33,6 @@ class AnalysisLogicTest {
         assertEquals(100.0, AnalysisLogic.accuracyForDrop(0.0), 0.001)
         assertEquals(0.0, AnalysisLogic.accuracyForDrop(200.0), 1e-6)
         assertEquals(79.82, AnalysisLogic.accuracyForDrop(5.0), 0.1)
-        assertEquals(250, AnalysisLogic.estimatedElo(0.0))
-        assertEquals(1350, AnalysisLogic.estimatedElo(80.0))
-        assertEquals(2800, AnalysisLogic.estimatedElo(100.0))
-        assertNull(AnalysisLogic.estimatedElo(null))
 
         assertEquals(MoveLabel.BLUNDER, AnalysisLogic.labelFor(15.0, false))
         assertEquals(MoveLabel.MISTAKE, AnalysisLogic.labelFor(14.99, false))

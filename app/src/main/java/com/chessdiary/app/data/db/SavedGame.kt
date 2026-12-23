@@ -45,6 +45,15 @@ interface SavedGameDao {
 
     @Query("DELETE FROM saved_games WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("SELECT COUNT(*) FROM saved_games")
+    suspend fun count(): Int
+
+    @Query("SELECT id FROM saved_games ORDER BY savedAt ASC, id ASC LIMIT :limit")
+    suspend fun oldestIds(limit: Int): List<String>
+
+    @Query("DELETE FROM saved_games WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
 }
 
 @Database(entities = [SavedGameEntity::class], version = 1, exportSchema = false)

@@ -38,16 +38,26 @@ class MoveFeedback(context: Context) {
         }
     }
 
-    fun onMoveMade() {
-        runCatching { soundPool.play(moveSoundId, 0.6f, 0.6f, 1, 0, 1f) }
-        runCatching {
-            val v = vibrator ?: return@runCatching
-            if (!v.hasVibrator()) return@runCatching
-            v.vibrate(VibrationEffect.createOneShot(18L, 70))
+    fun onMoveMade(soundEnabled: Boolean = true, hapticsEnabled: Boolean = true) {
+        if (soundEnabled) {
+            runCatching { soundPool.play(moveSoundId, 0.6f, 0.6f, 1, 0, 1f) }
+        }
+        if (hapticsEnabled) {
+            runCatching {
+                val v = vibrator ?: return@runCatching
+                if (!v.hasVibrator()) return@runCatching
+                v.vibrate(VibrationEffect.createOneShot(MOVE_VIBRATION_MS, MOVE_VIBRATION_AMPLITUDE))
+            }
         }
     }
 
     fun release() {
         runCatching { soundPool.release() }
+    }
+
+    private companion object {
+        // A gentle hint rather than a noticeable buzz: short and low amplitude.
+        const val MOVE_VIBRATION_MS = 10L
+        const val MOVE_VIBRATION_AMPLITUDE = 35
     }
 }

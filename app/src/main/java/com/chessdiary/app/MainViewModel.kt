@@ -3,6 +3,7 @@ package com.chessdiary.app
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
+import androidx.room.withTransaction
 import androidx.lifecycle.viewModelScope
 import com.chessdiary.app.analysis.AnalysisCodec
 import com.chessdiary.app.analysis.AnalysisLogic
@@ -135,6 +136,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _hapticsEnabled = MutableStateFlow(prefs.getBoolean(KEY_HAPTICS, true))
     val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled.asStateFlow()
 
+    private val _soundEnabled = MutableStateFlow(prefs.getBoolean(KEY_SOUND, true))
+    val soundEnabled: StateFlow<Boolean> = _soundEnabled.asStateFlow()
+
+    private val _engineDepth = MutableStateFlow(
+        prefs.getInt(KEY_ENGINE_DEPTH, DEFAULT_ENGINE_DEPTH)
+            .coerceIn(MIN_ENGINE_DEPTH, MAX_ENGINE_DEPTH)
+    )
+    val engineDepth: StateFlow<Int> = _engineDepth.asStateFlow()
+
     val savedGames: StateFlow<List<SavedGameEntity>> = db.savedGameDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -144,10 +154,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------------------------------------------------------- theme
 
-    fun toggleTheme(currentlyDark: Boolean) {
-        val next = if (currentlyDark) "light" else "dark"
-        prefs.edit().putString(KEY_THEME, next).apply()
-        _themeMode.value = next
+    fun setThemeMode(mode: String) {
+        val normalized = when (mode) {
+            "light", "dark" -> mode
+            else -> "system"
+        }
+        prefs.edit().putString(KEY_THEME, normalized).apply()
+        _themeMode.value = normalized
     }
 
     fun toggleHaptics() {
@@ -155,6 +168,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putBoolean(KEY_HAPTICS, next).apply()
         _hapticsEnabled.value = next
         if (next) haptics.preview()
+    }
+
+    fun toggleSound() {
+        val next = !_soundEnabled.value
+        prefs.edit().putBoolean(KEY_SOUND, next).apply()
+        _soundEnabled.value = next
+    }
+
+    fun setEngineDepth(depth: Int) {
+        val clamped = depth.coerceIn(MIN_ENGINE_DEPTH, MAX_ENGINE_DEPTH)
+        if (clamped == _engineDepth.value) return
+        prefs.edit().putInt(KEY_ENGINE_DEPTH, clamped).apply()
+        _engineDepth.value = clamped
+        haptics.sliderTick()
     }
 
     /** Called from the UI lifecycle observer when the app leaves the foreground. */
@@ -361,7 +388,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             error = null,
         )
         _board.value = newState
-        moveFeedback.onMoveMade()
+        moveFeedback.onMoveMade(
+            soundEnabled = _soundEnabled.value,
+            hapticsEnabled = _hapticsEnabled.value,
+        )
         scheduleLiveEval(newState)
     }
 
@@ -503,7 +533,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         liveEvalJob = viewModelScope.launch {
             try {
-                val evaluation = onEngine { engine.evaluate(fen, LIVE_DEPTH) }
+                val evaluation = onEngine { engine.evaluate(fen, _engineDepth.value) }
                 if (_analysisState.value is AnalysisState.Running) return@launch
                 val white = AnalysisLogic.whiteEvalFromUci(evaluation, whiteToMove = board.sideToMove == 'w')
                 _board.update { current ->
@@ -559,7 +589,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val thisJob = coroutineContext[Job]
             try {
                 val result: AnalysisResult = onEngine { activeEngine ->
-                    analyzer.analyze(request, ANALYSIS_DEPTH) { current, count, message ->
+                    analyzer.analyze(request, _engineDepth.value) { current, count, message ->
                         haptics.onProgress(current, count)
                         if (analysisJob === thisJob) {
                             _analysisState.value = AnalysisState.Running(
@@ -588,7 +618,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     pgn = result.pgn,
                     analysisJson = AnalysisCodec.encode(result),
                 )
-                withContext(Dispatchers.IO) { db.savedGameDao().upsert(entity) }
+                withContext(Dispatchers.IO) {
+                    db.withTransaction {
+                        val dao = db.savedGameDao()
+                        dao.upsert(entity)
+                        val overflow = dao.count() - MAX_SAVED_GAMES
+                        if (overflow > 0) {
+                            val oldest = dao.oldestIds(overflow)
+                            if (oldest.isNotEmpty()) dao.deleteByIds(oldest)
+                        }
+                    }
+                }
                 if (analysisJob === thisJob) {
                     _analysisState.value = AnalysisState.Completed(result.id)
                     haptics.analysisFinished()
@@ -669,11 +709,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
-        const val ANALYSIS_DEPTH = 12
-        const val LIVE_DEPTH = 12
+        const val MIN_ENGINE_DEPTH = 10
+        const val MAX_ENGINE_DEPTH = 20
+        const val DEFAULT_ENGINE_DEPTH = 12
         const val GAME_LIMIT = 12
+        const val MAX_SAVED_GAMES = 100
         private const val KEY_THEME = "theme_mode"
         private const val KEY_HAPTICS = "haptics_enabled"
+        private const val KEY_SOUND = "sound_enabled"
+        private const val KEY_ENGINE_DEPTH = "engine_depth"
         private const val KEY_CHESS_COM_USER = "chess_com_username"
         private val RESULTS = setOf("1-0", "0-1", "1/2-1/2")
     }

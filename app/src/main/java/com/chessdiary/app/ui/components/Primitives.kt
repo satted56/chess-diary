@@ -26,10 +26,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -269,12 +268,21 @@ fun MinimalTextField(
 }
 
 @Composable
-fun LabelChip(label: String, modifier: Modifier = Modifier, count: Int? = null) {
+fun LabelChip(
+    label: String,
+    modifier: Modifier = Modifier,
+    count: Int? = null,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
     val color = CDTheme.colors.labelColor(label)
+    val shape = RoundedCornerShape(50)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.13f))
+            .clip(shape)
+            .background(color.copy(alpha = if (selected) 0.28f else 0.13f))
+            .then(if (selected) Modifier.border(1.dp, color.copy(alpha = 0.65f), shape) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -358,8 +366,7 @@ fun BrandMark(modifier: Modifier = Modifier) {
 @Composable
 fun MinimalTopBar(
     title: String,
-    dark: Boolean,
-    onToggleTheme: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
 ) {
@@ -400,9 +407,9 @@ fun MinimalTopBar(
         }
         Spacer(Modifier.weight(1f))
         CircleIconButton(
-            icon = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-            contentDescription = if (dark) "Switch to light theme" else "Switch to dark theme",
-            onClick = onToggleTheme,
+            icon = Icons.Rounded.Settings,
+            contentDescription = "Settings",
+            onClick = onOpenSettings,
             size = 40.dp,
         )
     }

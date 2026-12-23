@@ -136,6 +136,15 @@ class HapticManager(
         }
     }
 
+    /** Crisp Pixel-style tick for each discrete slider step. */
+    fun sliderTick() {
+        scope.launch {
+            mutex.withLock {
+                if (canVibrate()) playSliderTick()
+            }
+        }
+    }
+
     fun release() {
         analysisActive = false
         stopHeartbeat()
@@ -224,6 +233,17 @@ class HapticManager(
         fallbackTick(PROGRESS_TICK_AMPLITUDE, FALLBACK_CLICK_MS)
     }
 
+    private suspend fun playSliderTick() {
+        val effect = compositionOrNull(
+            PrimitiveStep(VibrationEffect.Composition.PRIMITIVE_TICK, SLIDER_TICK_AMPLITUDE, 0),
+        )
+        if (effect != null) {
+            vibrate(effect)
+            return
+        }
+        fallbackTick(SLIDER_TICK_AMPLITUDE, FALLBACK_TICK_MS)
+    }
+
     private suspend fun playSuccess() {
         val effect = compositionOrNull(
             PrimitiveStep(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, SUCCESS_RISE_AMPLITUDE, 0),
@@ -300,6 +320,9 @@ class HapticManager(
         // --- progress ---
         const val PROGRESS_STEP_PERCENT = 10
         const val PROGRESS_TICK_AMPLITUDE = 90
+
+        // --- slider ---
+        const val SLIDER_TICK_AMPLITUDE = 70
 
         // --- finished ---
         const val SUCCESS_RISE_AMPLITUDE = 70

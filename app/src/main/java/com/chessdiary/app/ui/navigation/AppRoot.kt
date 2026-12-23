@@ -13,7 +13,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -32,6 +35,7 @@ import com.chessdiary.app.ui.components.AnalysisFailedDialog
 import com.chessdiary.app.ui.components.AnalysisProgressDialog
 import com.chessdiary.app.ui.components.BottomNav
 import com.chessdiary.app.ui.components.MinimalTopBar
+import com.chessdiary.app.ui.components.SettingsSheet
 import com.chessdiary.app.ui.screens.BoardScreen
 import com.chessdiary.app.ui.screens.HomeScreen
 import com.chessdiary.app.ui.screens.LibraryScreen
@@ -43,7 +47,6 @@ private val ROOT_ROUTES = setOf("home", "board", "library")
 @Composable
 fun ChessDiaryAppRoot(
     viewModel: MainViewModel,
-    dark: Boolean,
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -55,7 +58,11 @@ fun ChessDiaryAppRoot(
     val board by viewModel.board.collectAsStateWithLifecycle()
     val analysisState by viewModel.analysisState.collectAsStateWithLifecycle()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
+    val soundEnabled by viewModel.soundEnabled.collectAsStateWithLifecycle()
+    val engineDepth by viewModel.engineDepth.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val savedGames by viewModel.savedGames.collectAsStateWithLifecycle()
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     // Keep haptics silent while the app is in the background.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -91,8 +98,7 @@ fun ChessDiaryAppRoot(
             if (isRoot) {
                 MinimalTopBar(
                     title = "Chess Diary",
-                    dark = dark,
-                    onToggleTheme = { viewModel.toggleTheme(dark) },
+                    onOpenSettings = { showSettings = true },
                 )
             }
         },
@@ -126,8 +132,6 @@ fun ChessDiaryAppRoot(
                     chessCom = chessCom,
                     pgn = pgn,
                     board = board,
-                    hapticsEnabled = hapticsEnabled,
-                    onToggleHaptics = viewModel::toggleHaptics,
                     onUsernameChange = viewModel::onUsernameChange,
                     onFetchChessCom = viewModel::fetchChessCom,
                     onAnalyzeChessCom = viewModel::analyzeChessCom,
@@ -185,9 +189,10 @@ fun ChessDiaryAppRoot(
                 val game by gameFlow.collectAsStateWithLifecycle(initialValue = null)
                 ReviewScreen(
                     game = game,
-                    dark = dark,
+                    soundEnabled = soundEnabled,
+                    hapticsEnabled = hapticsEnabled,
                     onBack = { navController.popBackStack() },
-                    onToggleTheme = { viewModel.toggleTheme(dark) },
+                    onOpenSettings = { showSettings = true },
                 )
             }
         }
@@ -198,5 +203,19 @@ fun ChessDiaryAppRoot(
         AnalysisProgressDialog(state = overlay, onCancel = viewModel::cancelAnalysis)
     } else if (overlay is AnalysisState.Failed) {
         AnalysisFailedDialog(state = overlay, onDismiss = viewModel::dismissAnalysisError)
+    }
+
+    if (showSettings) {
+        SettingsSheet(
+            soundEnabled = soundEnabled,
+            hapticsEnabled = hapticsEnabled,
+            engineDepth = engineDepth,
+            themeMode = themeMode,
+            onToggleSound = viewModel::toggleSound,
+            onToggleHaptics = viewModel::toggleHaptics,
+            onEngineDepthChange = viewModel::setEngineDepth,
+            onThemeModeChange = viewModel::setThemeMode,
+            onDismiss = { showSettings = false },
+        )
     }
 }

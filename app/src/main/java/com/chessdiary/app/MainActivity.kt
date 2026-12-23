@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
             }
 
             ChessDiaryTheme(darkTheme = dark) {
-                ChessDiaryAppRoot(viewModel = viewModel, dark = dark)
+                ChessDiaryAppRoot(viewModel = viewModel)
             }
         }
     }
