@@ -5,6 +5,7 @@ import com.chessdiary.app.analysis.AnalysisResult
 import com.chessdiary.app.analysis.ChessBoard
 import com.chessdiary.app.analysis.MoveAnalysis
 import com.chessdiary.app.analysis.MoveLabel
+import com.chessdiary.app.analysis.MoveScore
 import com.chessdiary.app.analysis.PgnBuilder
 import com.chessdiary.app.analysis.PgnParser
 import com.chessdiary.app.analysis.ReviewFrame
@@ -74,14 +75,18 @@ class AnalysisLogicTest {
         assertEquals(0.0, AnalysisLogic.accuracyForDrop(200.0), 1e-6)
         assertEquals(79.82, AnalysisLogic.accuracyForDrop(5.0), 0.1)
 
-        assertEquals(MoveLabel.BLUNDER, AnalysisLogic.labelFor(15.0, false))
-        assertEquals(MoveLabel.MISTAKE, AnalysisLogic.labelFor(14.99, false))
-        assertEquals(MoveLabel.MISTAKE, AnalysisLogic.labelFor(10.0, false))
-        assertEquals(MoveLabel.INACCURACY, AnalysisLogic.labelFor(9.99, false))
-        assertEquals(MoveLabel.INACCURACY, AnalysisLogic.labelFor(5.0, false))
-        assertEquals(MoveLabel.GOOD, AnalysisLogic.labelFor(4.99, false))
+        // Chess.com Classification V2 expected-points cutoffs:
+        // Excellent < 0.02, Good < 0.05, Inaccuracy < 0.10, Mistake < 0.20, Blunder >= 0.20.
         assertEquals(MoveLabel.BEST, AnalysisLogic.labelFor(0.0, true))
-        assertEquals(MoveLabel.GOOD, AnalysisLogic.labelFor(0.0, false))
+        assertEquals(MoveLabel.EXCELLENT, AnalysisLogic.labelFor(0.0, false))
+        assertEquals(MoveLabel.EXCELLENT, AnalysisLogic.labelFor(1.99, false))
+        assertEquals(MoveLabel.GOOD, AnalysisLogic.labelFor(2.0, false))
+        assertEquals(MoveLabel.GOOD, AnalysisLogic.labelFor(4.99, false))
+        assertEquals(MoveLabel.INACCURACY, AnalysisLogic.labelFor(5.0, false))
+        assertEquals(MoveLabel.INACCURACY, AnalysisLogic.labelFor(9.99, false))
+        assertEquals(MoveLabel.MISTAKE, AnalysisLogic.labelFor(10.0, false))
+        assertEquals(MoveLabel.MISTAKE, AnalysisLogic.labelFor(19.99, false))
+        assertEquals(MoveLabel.BLUNDER, AnalysisLogic.labelFor(20.0, false))
     }
 
     @Test
@@ -157,13 +162,56 @@ class AnalysisLogicTest {
             )
         )
         assertTrue(
-            !AnalysisLogic.isBrilliantMove(board, sacrifice, playedBest = false, winDrop = 0.0, moverWinAfter = 75.0)
+            !AnalysisLogic.isBrilliantMove(board, sacrifice, playedBest = false, winDrop = 2.5, moverWinAfter = 75.0)
+        )
+        assertTrue(
+            AnalysisLogic.isBrilliantMove(board, sacrifice, playedBest = false, winDrop = 1.5, moverWinAfter = 75.0)
         )
         assertTrue(
             !AnalysisLogic.isBrilliantMove(board, sacrifice, playedBest = true, winDrop = 0.0, moverWinAfter = 30.0)
         )
+        assertTrue(
+            !AnalysisLogic.isBrilliantMove(
+                board,
+                sacrifice,
+                playedBest = true,
+                winDrop = 0.0,
+                moverWinAfter = 75.0,
+                moverWinBefore = 95.0,
+            )
+        )
         val quiet = board.legalMoves().first { it.uci() == "e1f1" }
         assertTrue(!AnalysisLogic.isBrilliantMove(board, quiet, playedBest = true, winDrop = 0.0, moverWinAfter = 75.0))
+    }
+
+    @Test
+    fun detectsGreatAndMissMoves() {
+        val best = MoveScore(
+            playedBest = true,
+            label = MoveLabel.BEST,
+            winDrop = 0.0,
+            accuracy = 100.0,
+            winBeforeMover = 35.0,
+            winAfterMover = 55.0,
+        )
+        assertTrue(AnalysisLogic.isGreatMove(best, 35.0, 55.0))
+
+        val equalToWinning = best.copy(winBeforeMover = 60.0, winAfterMover = 72.0)
+        assertTrue(AnalysisLogic.isGreatMove(equalToWinning, 60.0, 72.0))
+
+        val ordinaryBest = best.copy(winBeforeMover = 55.0, winAfterMover = 56.0)
+        assertTrue(!AnalysisLogic.isGreatMove(ordinaryBest, 55.0, 56.0))
+
+        val mistake = MoveScore(
+            playedBest = false,
+            label = MoveLabel.MISTAKE,
+            winDrop = 15.0,
+            accuracy = 60.0,
+            winBeforeMover = 80.0,
+            winAfterMover = 65.0,
+        )
+        assertTrue(AnalysisLogic.isMissMove(mistake, 80.0, 65.0))
+        assertTrue(!AnalysisLogic.isMissMove(mistake, 50.0, 35.0))
     }
 
     @Test

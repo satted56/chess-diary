@@ -407,7 +407,8 @@ private fun ReviewContent(
             val playedBest = move != null && (
                 move.bestWasUci?.equals(move.uci, ignoreCase = true) == true ||
                     move.label == MoveLabel.BEST ||
-                    move.label == MoveLabel.BRILLIANT
+                    move.label == MoveLabel.BRILLIANT ||
+                    move.label == MoveLabel.GREAT
                 )
             val primaryLabel = when {
                 move == null -> "Best move from start"

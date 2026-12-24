@@ -112,10 +112,13 @@ private fun squareAtView(col: Int, row: Int, flipped: Boolean): Int {
 
 private fun labelBadgeText(label: String): String? = when (label) {
     MoveLabel.BRILLIANT -> "!!"
+    MoveLabel.GREAT -> "!"
     MoveLabel.BEST -> "★"
+    MoveLabel.EXCELLENT -> "✓✓"
     MoveLabel.GOOD -> "✓"
     MoveLabel.INACCURACY -> "?!"
     MoveLabel.MISTAKE -> "?"
+    MoveLabel.MISS -> "×"
     MoveLabel.BLUNDER -> "??"
     else -> null
 }

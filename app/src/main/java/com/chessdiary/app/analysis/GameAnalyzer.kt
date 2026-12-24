@@ -41,16 +41,18 @@ class GameAnalyzer(private val engine: UciEngine) {
             val playedMove = before.legalMoves().firstOrNull {
                 it.uci().equals(parsedMove.uci, ignoreCase = true)
             }
-            val moverWinAfter = if (parsedMove.side == SIDE_WHITE) evalAfter.winPct() else 100.0 - evalAfter.winPct()
-            val label = if (playedMove != null && AnalysisLogic.isBrilliantMove(
-                    before = before,
-                    move = playedMove,
-                    playedBest = score.playedBest,
-                    winDrop = score.winDrop,
-                    moverWinAfter = moverWinAfter,
-                )
-            ) {
-                MoveLabel.BRILLIANT
+            val moverWinBefore = if (parsedMove.side == SIDE_WHITE) {
+                previous.winPct()
+            } else {
+                100.0 - previous.winPct()
+            }
+            val moverWinAfter = if (parsedMove.side == SIDE_WHITE) {
+                evalAfter.winPct()
+            } else {
+                100.0 - evalAfter.winPct()
+            }
+            val label = if (playedMove != null) {
+                AnalysisLogic.classifyMove(before, playedMove, score, moverWinBefore, moverWinAfter)
             } else {
                 score.label
             }

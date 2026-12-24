@@ -60,13 +60,23 @@ object AnalysisLogic {
     fun accuracyForDrop(drop: Double): Double =
         (103.1668 * exp(-0.04354 * drop.coerceAtLeast(0.0)) - 3.1669).coerceIn(0.0, 100.0)
 
-    /** Thresholds ported from chess_app.py / app.py: 15 / 10 / 5 win-% drop. */
-    fun labelFor(drop: Double, playedBest: Boolean): String = when {
-        drop >= 15.0 -> MoveLabel.BLUNDER
-        drop >= 10.0 -> MoveLabel.MISTAKE
-        drop >= 5.0 -> MoveLabel.INACCURACY
-        playedBest -> MoveLabel.BEST
-        else -> MoveLabel.GOOD
+    /**
+     * Chess.com Classification V2 expected-points cutoffs. [drop] is the loss in
+     * percentage points of the mover's win probability, so it is divided by 100
+     * to get expected points (1.00 = always winning, 0.00 = always losing):
+     * Best 0.00, Excellent < 0.02, Good < 0.05, Inaccuracy < 0.10,
+     * Mistake < 0.20, Blunder >= 0.20.
+     */
+    fun labelFor(drop: Double, playedBest: Boolean): String {
+        if (playedBest) return MoveLabel.BEST
+        val lost = (drop / 100.0).coerceAtLeast(0.0)
+        return when {
+            lost < 0.02 -> MoveLabel.EXCELLENT
+            lost < 0.05 -> MoveLabel.GOOD
+            lost < 0.10 -> MoveLabel.INACCURACY
+            lost < 0.20 -> MoveLabel.MISTAKE
+            else -> MoveLabel.BLUNDER
+        }
     }
 
     private fun pieceValue(piece: Char): Int = when (piece.uppercaseChar()) {
@@ -79,9 +89,9 @@ object AnalysisLogic {
     }
 
     /**
-     * A brilliant move is the engine's top choice while deliberately offering material
-     * (a piece sacrifice) and still leaving the mover at least equal. For example Bxh7+
-     * where the bishop can be captured by the king and the attack is still strong.
+     * Chess.com Classification V2 Brilliant move: a best or nearly best good piece
+     * sacrifice that does not leave the mover in a bad position and was not made
+     * from an already completely winning position.
      */
     fun isBrilliantMove(
         before: ChessBoard,
@@ -89,9 +99,11 @@ object AnalysisLogic {
         playedBest: Boolean,
         winDrop: Double,
         moverWinAfter: Double,
+        moverWinBefore: Double = 50.0,
     ): Boolean {
-        if (!playedBest || winDrop > 0.05) return false
+        if (!playedBest && winDrop > 2.0) return false
         if (moverWinAfter < 50.0) return false
+        if (moverWinBefore >= 90.0) return false
         val movedPiece = before.pieceAt(move.from)
         if (movedPiece.uppercaseChar() == 'K') return false
         val after = before.applyMove(move)
@@ -112,6 +124,61 @@ object AnalysisLogic {
             if (netForMover < worstNetForMover) worstNetForMover = netForMover
         }
         return opponentCanCapture && worstNetForMover <= -2
+    }
+
+    /**
+     * Chess.com Classification V2 Great Move: a critical best move that turns a
+     * losing position into an equal one or an equal position into a winning one.
+     * Thresholds use mover expected points (0-100) and are kept rating-neutral.
+     */
+    fun isGreatMove(
+        score: MoveScore,
+        moverWinBefore: Double,
+        moverWinAfter: Double,
+    ): Boolean {
+        if (!score.playedBest && score.winDrop > 2.0) return false
+        val losingToEqual = moverWinBefore < 40.0 && moverWinAfter >= 45.0
+        val equalToWinning = moverWinBefore < 65.0 && moverWinAfter >= 70.0
+        return losingToEqual || equalToWinning
+    }
+
+    /**
+     * Chess.com Classification V2 Miss: the mover was winning (often after an
+     * opponent mistake) but failed to keep a winning position.
+     */
+    fun isMissMove(
+        score: MoveScore,
+        moverWinBefore: Double,
+        moverWinAfter: Double,
+    ): Boolean {
+        return moverWinBefore >= 70.0 &&
+            moverWinAfter < 70.0 &&
+            score.winDrop >= 5.0 &&
+            score.label in MoveLabel.ERRORS
+    }
+
+    /** Applies the full Classification V2 model, including special move labels. */
+    fun classifyMove(
+        before: ChessBoard,
+        move: ChessMove,
+        score: MoveScore,
+        moverWinBefore: Double,
+        moverWinAfter: Double,
+    ): String {
+        if (isBrilliantMove(
+                before = before,
+                move = move,
+                playedBest = score.playedBest,
+                winDrop = score.winDrop,
+                moverWinAfter = moverWinAfter,
+                moverWinBefore = moverWinBefore,
+            )
+        ) {
+            return MoveLabel.BRILLIANT
+        }
+        if (isGreatMove(score, moverWinBefore, moverWinAfter)) return MoveLabel.GREAT
+        if (isMissMove(score, moverWinBefore, moverWinAfter)) return MoveLabel.MISS
+        return score.label
     }
 
     fun whiteEvalFromUci(eval: UciEvaluation, whiteToMove: Boolean): WhiteEval {

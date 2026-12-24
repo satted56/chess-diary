@@ -16,7 +16,7 @@ Grab the latest APK from the **[Releases page](https://github.com/satted56/chess
 - Play moves on an interactive board, then analyse that game.
 - Review saved games with:
   - accuracy for either side,
-  - `Brilliant` / `Best` / `Good` / `Inaccuracy` / `Mistake` / `Blunder` labels,
+  - Chess.com Classification V2 move labels: `Brilliant` / `Great` / `Best` / `Excellent` / `Good` / `Inaccuracy` / `Mistake` / `Miss` / `Blunder`,
   - coloured last-move highlights and classification badges on the board,
   - worst-move list,
   - mistake + blunder counts by game phase,

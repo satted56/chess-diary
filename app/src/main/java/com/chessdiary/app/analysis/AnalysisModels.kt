@@ -11,14 +11,27 @@ fun otherSide(side: String): String = if (side == SIDE_WHITE) SIDE_BLACK else SI
 
 object MoveLabel {
     const val BRILLIANT = "Brilliant"
+    const val GREAT = "Great"
     const val BEST = "Best"
+    const val EXCELLENT = "Excellent"
     const val GOOD = "Good"
     const val INACCURACY = "Inaccuracy"
     const val MISTAKE = "Mistake"
+    const val MISS = "Miss"
     const val BLUNDER = "Blunder"
 
-    val ALL = listOf(BRILLIANT, BEST, GOOD, INACCURACY, MISTAKE, BLUNDER)
-    val ERRORS = setOf(INACCURACY, MISTAKE, BLUNDER)
+    val ALL = listOf(
+        BRILLIANT,
+        GREAT,
+        BEST,
+        EXCELLENT,
+        GOOD,
+        INACCURACY,
+        MISTAKE,
+        MISS,
+        BLUNDER,
+    )
+    val ERRORS = setOf(INACCURACY, MISTAKE, MISS, BLUNDER)
 }
 
 data class AnalysisRequest(
