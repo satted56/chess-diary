@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /** A selectable board style: either the built-in classic colours or a bundled texture. */
 data class BoardSkin(
@@ -83,7 +84,7 @@ object BoardSkins {
 
 val LocalBoardSkin = staticCompositionLocalOf { BoardSkins.classic }
 
-private val assetBitmapCache = mutableMapOf<String, ImageBitmap>()
+private val assetBitmapCache = ConcurrentHashMap<String, ImageBitmap>()
 
 @Composable
 private fun rememberAssetBitmap(path: String?): ImageBitmap? {

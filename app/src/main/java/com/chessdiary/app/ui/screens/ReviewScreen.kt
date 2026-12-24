@@ -26,9 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FirstPage
-import androidx.compose.material.icons.rounded.LastPage
-import androidx.compose.material.icons.rounded.NavigateBefore
-import androidx.compose.material.icons.rounded.NavigateNext
+import androidx.compose.material.icons.automirrored.rounded.LastPage
+import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
+import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -532,7 +532,7 @@ private fun ReviewContent(
                     size = 40.dp,
                 )
                 CircleIconButton(
-                    icon = Icons.Rounded.NavigateBefore,
+                    icon = Icons.AutoMirrored.Rounded.NavigateBefore,
                     contentDescription = "Previous move",
                     onClick = { prevTarget?.let { jumpTo(it) } },
                     enabled = prevTarget != null,
@@ -551,14 +551,14 @@ private fun ReviewContent(
                     )
                 }
                 CircleIconButton(
-                    icon = Icons.Rounded.NavigateNext,
+                    icon = Icons.AutoMirrored.Rounded.NavigateNext,
                     contentDescription = "Next move",
                     onClick = { nextTarget?.let { jumpTo(it) } },
                     enabled = nextTarget != null,
                     size = 40.dp,
                 )
                 CircleIconButton(
-                    icon = Icons.Rounded.LastPage,
+                    icon = Icons.AutoMirrored.Rounded.LastPage,
                     contentDescription = "Final position",
                     onClick = { lastTarget?.let { jumpTo(it) } },
                     enabled = lastTarget != null && lastTarget != safeIndex,

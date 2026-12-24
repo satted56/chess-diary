@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.os.SystemClock
 import android.view.View
-import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.room.withTransaction
 import androidx.lifecycle.viewModelScope
@@ -509,7 +508,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         state
                     }
                 }
-                delay(50L)
+                delay(100L)
             }
         }
     }
@@ -589,40 +588,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scheduleLiveEval(next)
     }
 
+    /** Shared guards for any user interaction that changes the live board. */
+    private fun canInteractWithBoard(state: BoardState): Boolean {
+        if (_analysisState.value is AnalysisState.Running) return false
+        if (state.promotion != null) return false
+        if (state.mode == BOARD_MODE_ENGINE && sideToMove(state.board) != state.playerSide) return false
+        if (state.clock.enabled) {
+            if (state.clock.paused || state.clock.finished) return false
+            if (!checkBoardClockLive(SystemClock.elapsedRealtime())) return false
+        }
+        return true
+    }
+
     fun boardSelect(square: Int) {
-        if (_analysisState.value is AnalysisState.Running) return
         if (square !in 0..63) return
         val state = _board.value
-        if (state.promotion != null) return
-        if (state.mode == BOARD_MODE_ENGINE && sideToMove(state.board) != state.playerSide) return
-        if (state.clock.enabled) {
-            if (state.clock.paused || state.clock.finished) return
-            if (!checkBoardClockLive(SystemClock.elapsedRealtime())) return
-        }
+        if (!canInteractWithBoard(state)) return
         val board = state.board
         val piece = board.pieceAt(square)
         val ownPiece = piece != '.' &&
             (if (board.sideToMove == 'w') piece.isUpperCase() else piece.isLowerCase())
         if (ownPiece) {
             val moves = board.legalMovesFrom(square)
-            if (moves.isNotEmpty()) {
-                _board.update {
-                    it.copy(selected = square, targets = moves, error = null)
-                }
+            _board.update {
+                it.copy(
+                    selected = if (moves.isEmpty()) null else square,
+                    targets = moves,
+                    error = null,
+                )
             }
+        } else {
+            _board.update { it.copy(selected = null, targets = emptyList()) }
         }
     }
 
     fun boardTap(square: Int) {
-        if (_analysisState.value is AnalysisState.Running) return
         if (square !in 0..63) return
         val state = _board.value
-        if (state.promotion != null) return
-        if (state.mode == BOARD_MODE_ENGINE && sideToMove(state.board) != state.playerSide) return
-        if (state.clock.enabled) {
-            if (state.clock.paused || state.clock.finished) return
-            if (!checkBoardClockLive(SystemClock.elapsedRealtime())) return
-        }
+        if (!canInteractWithBoard(state)) return
         val board = state.board
 
         val selected = state.selected
@@ -678,36 +681,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _board.update { it.copy(promotion = null) }
     }
 
-    /** Attempts a drag move from [from] to [to]. Returns true if a legal move was played. */
+    /**
+     * Attempts a drag move from [from] to [to]. Resolves candidates from the
+     * position itself instead of the cached selection, so a stale recomposition
+     * can never reject a legal move. Returns true if the move was played or a
+     * promotion choice was requested.
+     */
     fun boardDragMove(from: Int, to: Int): Boolean {
+        if (from !in 0..63 || to !in 0..63) return false
         val state = _board.value
-        val move = state.targets.firstOrNull { it.from == from && it.to == to } ?: return false
-        Log.d("MainViewModel", "boardDragMove from=$from to=$to move=${move.uci()} promotion=${move.promotion}")
-        if (move.promotion != null) {
+        if (!canInteractWithBoard(state)) return false
+        val candidates = state.board.legalMovesFrom(from).filter { it.to == to }
+        if (candidates.isEmpty()) return false
+        val promotionMoves = candidates.filter { it.promotion != null }
+        if (promotionMoves.isNotEmpty()) {
             _board.update {
                 it.copy(
-                    promotion = PromotionPrompt(
-                        from,
-                        to,
-                        state.targets.filter { m -> m.from == from && m.to == to && m.promotion != null },
-                    ),
+                    promotion = PromotionPrompt(from, to, promotionMoves),
                     error = null,
                 )
             }
-            Log.d("MainViewModel", "boardDragMove promotionPromoted=true from=$from to=$to")
             return true
         }
-        playBoardMove(move)
-        Log.d("MainViewModel", "boardDragMove moveAccepted=true from=$from to=$to")
-        return true
+        return playBoardMove(candidates.first())
     }
 
-    private fun playBoardMove(move: ChessMove) {
+    private fun playBoardMove(move: ChessMove): Boolean {
         val state = _board.value
         val now = SystemClock.elapsedRealtime()
         if (state.clock.enabled) {
-            if (state.clock.paused || state.clock.finished) return
-            if (!checkBoardClockLive(now)) return
+            if (state.clock.paused || state.clock.finished) return false
+            if (!checkBoardClockLive(now)) return false
         }
         val baseMoves = state.moves.take(state.viewPly)
         val baseSans = state.sanMoves.take(state.viewPly)
@@ -745,6 +749,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             type = type,
         )
         scheduleLiveEval(newState)
+        return true
     }
 
     private fun moveFeedbackType(

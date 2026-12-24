@@ -1,6 +1,5 @@
 package com.chessdiary.app.ui.screens
 
-import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,7 +24,7 @@ import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +65,7 @@ import com.chessdiary.app.ui.components.MinimalTopBar
 import com.chessdiary.app.ui.components.PillButton
 import com.chessdiary.app.ui.components.PillKind
 import com.chessdiary.app.ui.theme.CDTheme
+import kotlinx.coroutines.delay
 
 /**
  * Full-screen in-game board. The settings/setup live on the separate "board" route;
@@ -80,7 +80,7 @@ fun BoardScreen(
     /** Invoked when the user starts dragging a piece on [square] (one-motion select). */
     onSquareSelect: (Int) -> Unit,
     /** Invoked when the user drags a piece from [from] and releases over [to] (null = off board / same square). */
-    onBoardDragEnd: ((from: Int, to: Int?) -> Unit) = { _, _ -> },
+    onBoardDragEnd: ((from: Int, to: Int?) -> Boolean) = { _, _ -> false },
     onChoosePromotion: (Char) -> Unit,
     onCancelPromotion: () -> Unit,
     onUndo: () -> Unit,
@@ -115,9 +115,16 @@ fun BoardScreen(
     var showOptions by remember { mutableStateOf(false) }
     var showAbort by remember { mutableStateOf(false) }
     var shakeSquare by remember { mutableStateOf<Int?>(null) }
+    var shakeNonce by remember { mutableStateOf(0) }
 
     LaunchedEffect(fen) {
         if (hintFen != null && hintFen != fen) hintFen = null
+    }
+    LaunchedEffect(shakeSquare, shakeNonce) {
+        if (shakeSquare != null) {
+            delay(280)
+            shakeSquare = null
+        }
     }
 
     val boardTerminal = board.isCheckmate() ||
@@ -224,22 +231,16 @@ fun BoardScreen(
                         onSquareTap = onSquareTap,
                         onSquareSelect = onSquareSelect,
                         onSquareDragEnd = { from, to ->
-                            Log.d("BoardScreen", "onSquareDragEnd from=$from to=$to targets=${state.targets.map { it.uci() }}")
-                            if (to == null) {
-                                shakeSquare = from
+                            val accepted = to != null && onBoardDragEnd(from, to)
+                            if (accepted) {
+                                shakeSquare = null
                             } else {
-                                val move = state.targets.firstOrNull { it.from == from && it.to == to }
-                                if (move != null) {
-                                    onBoardDragEnd(from, to)
-                                    shakeSquare = null
-                                    Log.d("BoardScreen", "onSquareDragEnd moveAccepted=true move=${move.uci()}")
-                                } else {
-                                    shakeSquare = from
-                                    Log.d("BoardScreen", "onSquareDragEnd moveAccepted=false no legal move from=$from to=$to")
-                                }
+                                shakeSquare = from
+                                shakeNonce += 1
                             }
                         },
                         shakeSquare = shakeSquare,
+                        shakeNonce = shakeNonce,
                         modifier = Modifier.size(boardSide),
                     )
 
@@ -317,7 +318,7 @@ fun BoardScreen(
                     horizontalPadding = actionPadding,
                 )
                 GameActionButton(
-                    icon = Icons.Rounded.Undo,
+                    icon = Icons.AutoMirrored.Rounded.Undo,
                     label = "Undo",
                     enabled = state.moves.isNotEmpty() && !terminal && !(clockEnabled && clock.paused),
                     onClick = onUndo,

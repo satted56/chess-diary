@@ -235,7 +235,7 @@ fun ChessDiaryAppRoot(
                     },
                     onOpenSettings = { showSettings = true },
                     onBoardDragEnd = { from, to ->
-                        if (to != null) viewModel.boardDragMove(from, to)
+                        to != null && viewModel.boardDragMove(from, to)
                     },
                 )
             }

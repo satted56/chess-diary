@@ -85,7 +85,13 @@ class ChessBoard private constructor(
         }
     }
 
-    fun legalMovesFrom(square: Int): List<ChessMove> = legalMoves().filter { it.from == square }
+    fun legalMovesFrom(square: Int): List<ChessMove> {
+        if (square !in 0..63) return emptyList()
+        val pseudo = ArrayList<ChessMove>(16)
+        addPseudoLegalMovesFrom(square, pseudo)
+        val ownWhite = sideToMove == 'w'
+        return pseudo.filter { move -> !applyMoveUnchecked(move).isInCheck(ownWhite) }
+    }
 
     fun isInCheck(whiteKing: Boolean = sideToMove == 'w'): Boolean {
         val kingSquare = kingSquare(whiteKing) ?: return false
@@ -282,24 +288,28 @@ class ChessBoard private constructor(
 
     private fun pseudoLegalMoves(): List<ChessMove> {
         val moves = ArrayList<ChessMove>(64)
-        val white = sideToMove == 'w'
         for (from in 0 until 64) {
-            val piece = squares[from]
-            if (piece == EMPTY) continue
-            if (piece.isUpperCase() != white) continue
-            when (piece.uppercaseChar()) {
-                'P' -> addPawnMoves(from, white, moves)
-                'N' -> addStepMoves(from, white, KNIGHT_OFFSETS, moves)
-                'B' -> addSlideMoves(from, white, DIAGONALS, moves)
-                'R' -> addSlideMoves(from, white, ORTHOGONALS, moves)
-                'Q' -> addSlideMoves(from, white, QUEEN_DIRS, moves)
-                'K' -> {
-                    addStepMoves(from, white, KING_OFFSETS, moves)
-                    addCastleMoves(from, white, moves)
-                }
-            }
+            addPseudoLegalMovesFrom(from, moves)
         }
         return moves
+    }
+
+    private fun addPseudoLegalMovesFrom(from: Int, moves: MutableList<ChessMove>) {
+        val piece = squares[from]
+        if (piece == EMPTY) return
+        val white = sideToMove == 'w'
+        if (piece.isUpperCase() != white) return
+        when (piece.uppercaseChar()) {
+            'P' -> addPawnMoves(from, white, moves)
+            'N' -> addStepMoves(from, white, KNIGHT_OFFSETS, moves)
+            'B' -> addSlideMoves(from, white, DIAGONALS, moves)
+            'R' -> addSlideMoves(from, white, ORTHOGONALS, moves)
+            'Q' -> addSlideMoves(from, white, QUEEN_DIRS, moves)
+            'K' -> {
+                addStepMoves(from, white, KING_OFFSETS, moves)
+                addCastleMoves(from, white, moves)
+            }
+        }
     }
 
     private fun addPawnMoves(from: Int, white: Boolean, out: MutableList<ChessMove>) {
@@ -328,7 +338,11 @@ class ChessBoard private constructor(
             if (target != EMPTY && target.isUpperCase() != white) {
                 addPawnMove(from, to, white, promoRank, out)
             } else if (epSquare == to) {
-                out.add(ChessMove(from, to, isEnPassant = true))
+                val capturedSquare = to + if (white) -8 else 8
+                val enemyPawn = if (white) 'p' else 'P'
+                if (capturedSquare in 0..63 && squares[capturedSquare] == enemyPawn) {
+                    out.add(ChessMove(from, to, isEnPassant = true))
+                }
             }
         }
     }
