@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +41,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -544,8 +549,9 @@ fun BottomNav(
 }
 
 /**
- * A button surface that dims on press and shows a ripple, then springs back.
- * Wraps any content; the caller supplies the click handler.
+ * A button surface that dims to about 80% opacity on press and springs back on
+ * release, giving an instant tactile reaction. Wraps any content; the caller
+ * supplies the click handler. Disabled buttons stay dimmed and ignore input.
  */
 @Composable
 fun TactileButton(
@@ -555,9 +561,31 @@ fun TactileButton(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val pressedState = remember { mutableStateOf<Boolean>(false) }
+    val alphaState = animateFloatAsState(
+        targetValue = if (pressedState.value && enabled) 0.8f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 400f),
+    )
+
     Box(
         modifier = modifier
-            .clickable(enabled = enabled, role = role, onClick = onClick),
+            .alpha(alphaState.value)
+            .pointerInput(enabled) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        when (event.type) {
+                            PointerEventType.Press -> {
+                                if (enabled) pressedState.value = true
+                            }
+                            PointerEventType.Release -> {
+                                pressedState.value = false
+                                if (enabled) onClick()
+                            }
+                        }
+                    }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         content()

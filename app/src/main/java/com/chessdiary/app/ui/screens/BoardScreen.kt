@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -29,6 +30,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.chessdiary.app.BOARD_MODE_ENGINE
@@ -307,6 +317,65 @@ fun BoardScreen(
                     horizontalPadding = actionPadding,
                 )
             }
+
+            // Animated result card overlaid at the bottom when the game ends.
+            if (terminal && dismissedResultFen != fen) {
+                AnimatedVisibility(
+                    visible = terminal && dismissedResultFen != fen,
+                    enter = fadeIn(tween<Float>(durationMillis = 250)),
+                    exit = fadeOut(tween<Float>(durationMillis = 180)),
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp)
+                                .padding(bottom = 32.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(colors.surface)
+                                .border(1.dp, colors.border, RoundedCornerShape(20.dp))
+                                .padding(vertical = 20.dp, horizontal = 24.dp),
+                        ) {
+                            Text(
+                                text = resultText,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.text,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "The game has ended.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.muted,
+                            )
+                            Spacer(Modifier.height(18.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                PillButton(
+                                    text = "Rematch",
+                                    onClick = {
+                                        dismissedResultFen = fen
+                                        onReset()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    minHeight = 44.dp,
+                                )
+                                PillButton(
+                                    text = "View board",
+                                    kind = PillKind.Secondary,
+                                    onClick = { dismissedResultFen = fen },
+                                    modifier = Modifier.weight(1f),
+                                    minHeight = 44.dp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -419,46 +488,6 @@ fun BoardScreen(
         )
     }
 
-    if (terminal && dismissedResultFen != fen) {
-        AlertDialog(
-            onDismissRequest = { dismissedResultFen = fen },
-            containerColor = colors.surface,
-            titleContentColor = colors.text,
-            textContentColor = colors.muted,
-            shape = RoundedCornerShape(24.dp),
-            title = {
-                Text(
-                    text = resultText,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.text,
-                )
-            },
-            text = {
-                Text(
-                    text = "The game has ended.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
-                )
-            },
-            confirmButton = {
-                PillButton(
-                    text = "Rematch",
-                    onClick = {
-                        dismissedResultFen = fen
-                        onReset()
-                    },
-                    minHeight = 40.dp,
-                    horizontalPadding = 16.dp,
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { dismissedResultFen = fen }) {
-                    Text("View board", color = colors.text)
-                }
-            },
-        )
-    }
-
     val prompt = state.promotion
     if (prompt != null) {
         AlertDialog(
@@ -514,14 +543,19 @@ private fun PlayerClockCard(
     val colors = CDTheme.colors
     val shape = RoundedCornerShape(14.dp)
     val lowTime = isLowClockTime(remainingMs)
+    val pulseState = animateFloatAsState(
+        if (active && !paused) 1f else 0f,
+        infiniteRepeatable(tween<Float>(durationMillis = 900), RepeatMode.Reverse),
+    )
+    val pulse = pulseState.value
     val borderColor = when {
         active && lowTime -> colors.error
         active -> colors.primary
         else -> colors.border
     }
     val background = when {
-        active && lowTime -> colors.error.copy(alpha = 0.10f)
-        active -> colors.primary.copy(alpha = 0.10f)
+        active && lowTime -> colors.error.copy(alpha = 0.10f + 0.05f * pulse)
+        active -> colors.primary.copy(alpha = 0.10f + 0.05f * pulse)
         else -> colors.surface
     }
     val status = when {
