@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -129,173 +128,168 @@ fun BoardScreen(
 
     val hintArrow = if (hintFen == fen) live?.bestMoveUci else null
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background),
     ) {
-        val width = maxWidth
-        val height = maxHeight
-        val labelHeight = 44.dp
-        val bottomBarReserve = if (clockEnabled) 152.dp else 96.dp
-        // Reference geometry: on a 1080 x 2424 screen the board spans y=784..1864
-        // (width 100%, height = width). Scale the vertical position with width.
-        val targetBoardTop = width * (784f / 1080f)
-        val maxBoardTop = (height - width - bottomBarReserve).coerceAtLeast(0.dp)
-        val boardTop = targetBoardTop.coerceAtMost(maxBoardTop)
-        val labelTop = (boardTop - labelHeight).coerceAtLeast(0.dp)
-
-        // Top bar: back, "Chess Diary", settings.
-        MinimalTopBar(
-            title = "Chess Diary",
-            onOpenSettings = onOpenSettings,
-            onBack = onBack,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
-
-        if (clockEnabled) {
-            // Top player's clock, on that player's side of the board.
-            PlayerClockCard(
-                side = topSide,
-                remainingMs = topRemaining,
-                active = clock.activeSide == topSide && !clock.finished,
-                paused = clock.paused,
-                finished = clock.finished,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = labelTop, start = 12.dp, end = 12.dp)
-                    .fillMaxWidth()
-                    .height(labelHeight),
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top bar: back, "Chess Diary", settings.
+            MinimalTopBar(
+                title = "Chess Diary",
+                onOpenSettings = onOpenSettings,
+                onBack = onBack,
             )
-        } else {
-            // Only the opponent / turn label above the board.
-            Box(
+
+            BoxWithConstraints(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(top = labelTop)
-                    .height(labelHeight),
-                contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .fillMaxWidth(),
             ) {
-                Text(
-                    text = opponentLabel,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.text,
-                )
-            }
-        }
+                val labelHeight = 44.dp
+                val groupGap = 12.dp
+                val bottomItemHeight = if (clockEnabled) labelHeight else 0.dp
+                val groupChrome = labelHeight + groupGap +
+                    (if (clockEnabled) groupGap + bottomItemHeight else 0.dp)
+                // Keep the board square and shrink it on short screens so the
+                // whole clock/board group fits without overlapping anything.
+                val boardSide = minOf(maxWidth, (maxHeight - groupChrome).coerceAtLeast(0.dp))
 
-        // Full-width square board with no frame/padding; coordinates are drawn
-        // inside the squares. Eval bar/eval text/move navigation stay in Analyse.
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .padding(top = boardTop),
-        ) {
-            ChessBoardView(
-                board = board,
-                flipped = state.flipped,
-                selected = state.selected,
-                legalTargets = state.targets,
-                lastMoveUci = lastMove,
-                bestMoveUci = hintArrow,
-                interactive = humanTurn && !terminal && !(clockEnabled && clock.paused),
-                frameless = true,
-                onSquareTap = onSquareTap,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f),
-            )
-        }
+                // Top clock (or opponent label), board and bottom clock form one
+                // group, centred between the header and the bottom action bar.
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (clockEnabled) {
+                        // Top player's clock, on that player's side of the board.
+                        PlayerClockCard(
+                            side = topSide,
+                            remainingMs = topRemaining,
+                            active = clock.activeSide == topSide && !clock.finished,
+                            paused = clock.paused,
+                            finished = clock.finished,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .height(labelHeight),
+                        )
+                    } else {
+                        // Only the opponent / turn label above the board.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(labelHeight),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = opponentLabel,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.text,
+                            )
+                        }
+                    }
 
-        if (clockEnabled) {
-            // Bottom player's clock, on that player's side of the board.
-            PlayerClockCard(
-                side = bottomSide,
-                remainingMs = bottomRemaining,
-                active = clock.activeSide == bottomSide && !clock.finished,
-                paused = clock.paused,
-                finished = clock.finished,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(
-                        top = boardTop + width + 8.dp,
-                        start = 12.dp,
-                        end = 12.dp,
+                    Spacer(Modifier.height(groupGap))
+
+                    // Full-width square board on regular screens; centred and
+                    // shrunk when vertical space is tight.
+                    ChessBoardView(
+                        board = board,
+                        flipped = state.flipped,
+                        selected = state.selected,
+                        legalTargets = state.targets,
+                        lastMoveUci = lastMove,
+                        bestMoveUci = hintArrow,
+                        interactive = humanTurn && !terminal && !(clockEnabled && clock.paused),
+                        frameless = true,
+                        onSquareTap = onSquareTap,
+                        modifier = Modifier.size(boardSide),
                     )
-                    .fillMaxWidth()
-                    .height(labelHeight),
-            )
-        }
 
-        if (state.error != null) {
-            Text(
-                text = state.error ?: "",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.error,
+                    if (clockEnabled) {
+                        Spacer(Modifier.height(groupGap))
+                        // Bottom player's clock, on that player's side of the board.
+                        PlayerClockCard(
+                            side = bottomSide,
+                            remainingMs = bottomRemaining,
+                            active = clock.activeSide == bottomSide && !clock.finished,
+                            paused = clock.paused,
+                            finished = clock.finished,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .height(labelHeight),
+                        )
+                    }
+                }
+
+                if (state.error != null) {
+                    Text(
+                        text = state.error ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            // Bottom action bar: Options, Abort, Hint, Undo (icon + label), plus
+            // Pause/Resume when a two-player clock is active.
+            val actionPadding = if (clockEnabled) 8.dp else 14.dp
+            Row(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(
-                        bottom = if (clockEnabled) 156.dp else 108.dp,
-                        start = 20.dp,
-                        end = 20.dp,
-                    ),
-            )
-        }
-
-        // Bottom action bar: Options, Abort, Hint, Undo (icon + label), plus
-        // Pause/Resume when a two-player clock is active.
-        val actionPadding = if (clockEnabled) 8.dp else 14.dp
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(colors.background)
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GameActionButton(
-                icon = Icons.Rounded.Tune,
-                label = "Options",
-                onClick = { showOptions = true },
-                horizontalPadding = actionPadding,
-            )
-            GameActionButton(
-                icon = Icons.Rounded.Close,
-                label = "Abort",
-                onClick = { showAbort = true },
-                horizontalPadding = actionPadding,
-            )
-            if (clockEnabled) {
+                    .fillMaxWidth()
+                    .background(colors.background)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 GameActionButton(
-                    icon = if (clock.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                    label = if (clock.paused) "Resume" else "Pause",
-                    active = clock.paused,
-                    enabled = !clock.finished,
-                    onClick = onToggleClockPause,
+                    icon = Icons.Rounded.Tune,
+                    label = "Options",
+                    onClick = { showOptions = true },
+                    horizontalPadding = actionPadding,
+                )
+                GameActionButton(
+                    icon = Icons.Rounded.Close,
+                    label = "Abort",
+                    onClick = { showAbort = true },
+                    horizontalPadding = actionPadding,
+                )
+                if (clockEnabled) {
+                    GameActionButton(
+                        icon = if (clock.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                        label = if (clock.paused) "Resume" else "Pause",
+                        active = clock.paused,
+                        enabled = !clock.finished,
+                        onClick = onToggleClockPause,
+                        horizontalPadding = actionPadding,
+                    )
+                }
+                GameActionButton(
+                    icon = Icons.Rounded.Lightbulb,
+                    label = "Hint",
+                    active = hintFen == fen,
+                    onClick = {
+                        hintFen = fen
+                        onEnsureEval()
+                    },
+                    horizontalPadding = actionPadding,
+                )
+                GameActionButton(
+                    icon = Icons.Rounded.Undo,
+                    label = "Undo",
+                    enabled = state.moves.isNotEmpty() && !terminal && !(clockEnabled && clock.paused),
+                    onClick = onUndo,
                     horizontalPadding = actionPadding,
                 )
             }
-            GameActionButton(
-                icon = Icons.Rounded.Lightbulb,
-                label = "Hint",
-                active = hintFen == fen,
-                onClick = {
-                    hintFen = fen
-                    onEnsureEval()
-                },
-                horizontalPadding = actionPadding,
-            )
-            GameActionButton(
-                icon = Icons.Rounded.Undo,
-                label = "Undo",
-                enabled = state.moves.isNotEmpty() && !terminal && !(clockEnabled && clock.paused),
-                onClick = onUndo,
-                horizontalPadding = actionPadding,
-            )
         }
     }
 
