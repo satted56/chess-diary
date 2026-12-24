@@ -742,7 +742,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         _board.value = newState
         if (newState.clock.running) startBoardClockTicker()
-        val type = moveFeedbackType(before, move, nextBoard, boardTerminal)
+        val moverSide = sideToMove(before)
+        val type = moveFeedbackType(
+            before = before,
+            move = move,
+            after = nextBoard,
+            terminal = boardTerminal,
+            isSelfMove = moverSide == state.playerSide,
+        )
         moveFeedback.onMoveMade(
             soundEnabled = _soundEnabled.value,
             hapticsEnabled = _hapticsEnabled.value,
@@ -757,13 +764,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         move: ChessMove,
         after: ChessBoard,
         terminal: Boolean,
+        isSelfMove: Boolean,
     ): MoveFeedback.MoveType {
         return when {
             terminal -> MoveFeedback.MoveType.GameEnd
+            move.promotion != null -> MoveFeedback.MoveType.Promotion
             isCastle(before, move) -> MoveFeedback.MoveType.Castle
             after.isInCheck() -> MoveFeedback.MoveType.Check
             isCapture(before, move) -> MoveFeedback.MoveType.Capture
-            else -> MoveFeedback.MoveType.Normal
+            isSelfMove -> MoveFeedback.MoveType.NormalSelf
+            else -> MoveFeedback.MoveType.NormalOpponent
         }
     }
 
