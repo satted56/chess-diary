@@ -221,6 +221,7 @@ fun ChessDiaryAppRoot(
                     state = board,
                     onEnsureEval = viewModel::ensureBoardEval,
                     onSquareTap = viewModel::boardTap,
+                    onSquareSelect = viewModel::boardSelect,
                     onChoosePromotion = viewModel::choosePromotion,
                     onCancelPromotion = viewModel::cancelPromotion,
                     onUndo = viewModel::boardUndo,

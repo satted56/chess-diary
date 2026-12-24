@@ -77,6 +77,8 @@ fun BoardScreen(
     state: BoardState,
     onEnsureEval: () -> Unit,
     onSquareTap: (Int) -> Unit,
+    /** Invoked when the user starts dragging a piece on [square] (one-motion select). */
+    onSquareSelect: (Int) -> Unit,
     /** Invoked when the user drags a piece from [from] and releases over [to] (null = off board / same square). */
     onBoardDragEnd: ((from: Int, to: Int?) -> Unit) = { _, _ -> },
     onChoosePromotion: (Char) -> Unit,
@@ -220,6 +222,7 @@ fun BoardScreen(
                         interactive = humanTurn && !terminal && !(clockEnabled && clock.paused),
                         frameless = true,
                         onSquareTap = onSquareTap,
+                        onSquareSelect = onSquareSelect,
                         onSquareDragEnd = { from, to ->
                             Log.d("BoardScreen", "onSquareDragEnd from=$from to=$to targets=${state.targets.map { it.uci() }}")
                             if (to == null) {

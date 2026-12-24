@@ -282,6 +282,8 @@ fun ChessBoardView(
     frameless: Boolean = false,
     skin: BoardSkin? = null,
     onSquareTap: (Int) -> Unit = {},
+    /** Invoked when the user starts dragging a piece on [square] (one-motion select). */
+    onSquareSelect: (Int) -> Unit = {},
     /** Invoked when the user drags a piece from [from] and releases over [to] (null = off board / same square). */
     onSquareDragEnd: ((from: Int, to: Int?) -> Unit) = { _, _ -> },
     /** When non-null, the piece on this square shakes briefly (illegal move attempt). */
@@ -307,6 +309,7 @@ fun ChessBoardView(
     val dragPositionState = remember { mutableStateOf<Offset>(Offset.Zero) }
     val dragPosition: Offset by dragPositionState
     val currentTap by rememberUpdatedState(onSquareTap)
+    val currentSelect by rememberUpdatedState(onSquareSelect)
     val currentDragEnd by rememberUpdatedState(onSquareDragEnd)
 
     // Check pulse animation (runs every frame so the value stays defined).
@@ -378,7 +381,9 @@ fun ChessBoardView(
                 }
             }
             // Drag gestures in a separate pointer input block.
-            .pointerInput(interactive, board, flipped, shakeSquare) {
+            // Keys are kept minimal (interactive only) so that selection /
+            // legal-move changes never cancel an in-progress drag.
+            .pointerInput(interactive) {
                 if (!interactive) return@pointerInput
                 detectDragGestures(
                     onDragStart = { offset: Offset ->
@@ -388,8 +393,10 @@ fun ChessBoardView(
                         lastPosState.value = offset
                         val sq = squareAt(offset, boardSize, flipped, frameless)
                         if (sq != null && board.pieceAt(sq) != '.' && isOwnPiece(board, sq)) {
+                            // One-motion select: select the piece immediately and show its legal dots.
+                            currentSelect(sq)
                             dragStartSquareState.value = sq
-                            Log.d("ChessBoardView", "dragStartSquare=$sq piece=${board.pieceAt(sq)}")
+                            Log.d("ChessBoardView", "dragStartSquare=$sq piece=${board.pieceAt(sq)} targets=${board.legalMovesFrom(sq).size}")
                         } else {
                             dragStartSquareState.value = null
                         }

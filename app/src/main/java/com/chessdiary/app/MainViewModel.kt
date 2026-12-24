@@ -589,6 +589,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scheduleLiveEval(next)
     }
 
+    fun boardSelect(square: Int) {
+        if (_analysisState.value is AnalysisState.Running) return
+        if (square !in 0..63) return
+        val state = _board.value
+        if (state.promotion != null) return
+        if (state.mode == BOARD_MODE_ENGINE && sideToMove(state.board) != state.playerSide) return
+        if (state.clock.enabled) {
+            if (state.clock.paused || state.clock.finished) return
+            if (!checkBoardClockLive(SystemClock.elapsedRealtime())) return
+        }
+        val board = state.board
+        val piece = board.pieceAt(square)
+        val ownPiece = piece != '.' &&
+            (if (board.sideToMove == 'w') piece.isUpperCase() else piece.isLowerCase())
+        if (ownPiece) {
+            val moves = board.legalMovesFrom(square)
+            if (moves.isNotEmpty()) {
+                _board.update {
+                    it.copy(selected = square, targets = moves, error = null)
+                }
+            }
+        }
+    }
+
     fun boardTap(square: Int) {
         if (_analysisState.value is AnalysisState.Running) return
         if (square !in 0..63) return
