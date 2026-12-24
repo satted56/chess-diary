@@ -91,6 +91,7 @@ data class AnalysisResult(
     val frames: List<ReviewFrame>,
     val moves: List<MoveAnalysis>,
     val engineName: String? = null,
+    val criticalCount: Int = 0,
     val createdAt: Long,
 )
 
@@ -104,6 +105,7 @@ data class SideSummary(
     val side: String,
     val accuracy: Double?,
     val labelCounts: Map<String, Int>,
+    val criticalCount: Int = 0,
     val phases: PhaseStats,
     val worstMoves: List<MoveAnalysis>,
 )
@@ -122,6 +124,17 @@ object AnalysisCodec {
             val fixedLabel = MoveLabel.normalize(move.label)
             if (fixedLabel == move.label) move else move.copy(label = fixedLabel)
         }
-        return if (normalized == decoded.moves) decoded else decoded.copy(moves = normalized)
+        // Critical = the side found the only good (excellent or better) move
+        var countExcellenceOrBetter = 0
+        for (move in normalized) {
+            if (move.label == MoveLabel.EXCELLENT || move.label == MoveLabel.BEST) {
+                countExcellenceOrBetter++
+            }
+        }
+        val isCritical = countExcellenceOrBetter <= 1
+        return if (normalized == decoded.moves) decoded else decoded.copy(
+            moves = normalized,
+            criticalCount = if (isCritical) 1 else 0,
+        )
     }
 }

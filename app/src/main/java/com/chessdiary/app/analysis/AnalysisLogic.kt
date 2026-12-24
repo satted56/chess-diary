@@ -172,6 +172,8 @@ object AnalysisLogic {
         val sideMoves = result.moves.filter { it.side == side }
         val accuracy = if (sideMoves.isEmpty()) null else sideMoves.sumOf { it.accuracy } / sideMoves.size
         val counts = MoveLabel.ALL.associateWith { label -> sideMoves.count { it.label == label } }
+        // Critical = found the only good (Excellent/Best) move or none
+        val critical = sideMoves.count { m -> m.label in listOf(MoveLabel.EXCELLENT, MoveLabel.BEST) } <= 1
         var opening = 0
         var middlegame = 0
         var endgame = 0
@@ -191,6 +193,7 @@ object AnalysisLogic {
             side = side,
             accuracy = accuracy,
             labelCounts = counts,
+            criticalCount = if (critical) 1 else 0,
             phases = PhaseStats(opening, middlegame, endgame),
             worstMoves = worst,
         )

@@ -57,6 +57,7 @@ import com.chessdiary.app.ui.theme.CDTheme
 
 private val ROOT_ROUTES = setOf("home", "board", "library")
 private const val GAME_ROUTE = "board/play"
+private const val REVIEW_ROUTE = "review/{gameId}"
 
 @Composable
 fun ChessDiaryAppRoot(
@@ -106,7 +107,7 @@ fun ChessDiaryAppRoot(
         val state = analysisState
         if (state is AnalysisState.Completed) {
             viewModel.onAnalysisCompletedHandled()
-            navController.navigate("review/${state.gameId}") {
+            navController.navigate(REVIEW_ROUTE) {
                 launchSingleTop = true
             }
         }
@@ -247,6 +248,7 @@ fun ChessDiaryAppRoot(
                     onGoHome = { navigateToRoot("home") },
                 )
             }
+
             composable(
                 route = "review/{gameId}",
                 arguments = listOf(navArgument("gameId") { type = NavType.StringType }),

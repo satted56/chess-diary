@@ -419,12 +419,15 @@ private fun CoachBubble(
 ) {
     val colors = CDTheme.colors
     val bubbleShape = RoundedCornerShape(18.dp)
+    var scrollState by remember { mutableIntStateOf(0) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .height(200.dp)
             .clip(bubbleShape)
             .background(colors.surface)
             .border(1.dp, colors.border, bubbleShape)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(
@@ -446,7 +449,6 @@ private fun CoachBubble(
             Spacer(Modifier.width(8.dp))
             EvalChip(text = evalText)
         }
-        Spacer(Modifier.height(8.dp))
         Text(
             text = explanation.short,
             style = MaterialTheme.typography.bodyMedium,
