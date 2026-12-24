@@ -19,7 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -48,10 +50,12 @@ fun SettingsSheet(
     hapticsEnabled: Boolean,
     engineDepth: Int,
     themeMode: String,
+    boardSkinName: String,
     onToggleSound: () -> Unit,
     onToggleHaptics: () -> Unit,
     onEngineDepthChange: (Int) -> Unit,
     onThemeModeChange: (String) -> Unit,
+    onOpenBoardPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = CDTheme.colors
@@ -192,8 +196,70 @@ fun SettingsSheet(
                         )
                     },
                 )
+
+            Spacer(Modifier.padding(top = 18.dp))
+            SettingsNavRow(
+                icon = Icons.Rounded.GridView,
+                title = "Chessboard",
+                subtitle = "Current: $boardSkinName",
+                onClick = onOpenBoardPicker,
+            )
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsNavRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    val colors = CDTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(colors.surfaceMuted)
+                .border(1.dp, colors.border, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.text,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.text,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.muted,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = colors.muted,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 

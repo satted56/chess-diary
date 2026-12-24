@@ -43,6 +43,7 @@ import com.chessdiary.app.ui.components.AnalysisProgressDialog
 import com.chessdiary.app.ui.components.BottomNav
 import com.chessdiary.app.ui.components.MinimalTopBar
 import com.chessdiary.app.ui.components.SettingsSheet
+import com.chessdiary.app.ui.screens.BoardPickerDialog
 import com.chessdiary.app.ui.components.SideNav
 import com.chessdiary.app.ui.components.useNavRail
 import com.chessdiary.app.ui.screens.BoardScreen
@@ -50,6 +51,7 @@ import com.chessdiary.app.ui.screens.BoardSetupScreen
 import com.chessdiary.app.ui.screens.HomeScreen
 import com.chessdiary.app.ui.screens.LibraryScreen
 import com.chessdiary.app.ui.screens.ReviewScreen
+import com.chessdiary.app.ui.theme.BoardSkins
 import com.chessdiary.app.ui.theme.CDTheme
 
 private val ROOT_ROUTES = setOf("home", "board", "library")
@@ -73,9 +75,12 @@ fun ChessDiaryAppRoot(
     val soundEnabled by viewModel.soundEnabled.collectAsStateWithLifecycle()
     val engineDepth by viewModel.engineDepth.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val boardSkinId by viewModel.boardSkinId.collectAsStateWithLifecycle()
     val savedGames by viewModel.savedGames.collectAsStateWithLifecycle()
     val reviewEval by viewModel.reviewEval.collectAsStateWithLifecycle()
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showBoardPicker by rememberSaveable { mutableStateOf(false) }
+    val boardSkin = remember(boardSkinId) { BoardSkins.byId(boardSkinId) }
 
     // Keep haptics silent and pause the chess clock while the app is in the
     // background. Rotation recreates the activity but is not a background stop.
@@ -272,11 +277,29 @@ fun ChessDiaryAppRoot(
             hapticsEnabled = hapticsEnabled,
             engineDepth = engineDepth,
             themeMode = themeMode,
+            boardSkinName = boardSkin.name,
             onToggleSound = viewModel::toggleSound,
             onToggleHaptics = viewModel::toggleHaptics,
             onEngineDepthChange = viewModel::setEngineDepth,
             onThemeModeChange = viewModel::setThemeMode,
+            onOpenBoardPicker = {
+                showSettings = false
+                showBoardPicker = true
+            },
             onDismiss = { showSettings = false },
+        )
+    }
+
+    if (showBoardPicker) {
+        BoardPickerDialog(
+            skins = BoardSkins.all,
+            appliedSkinId = boardSkinId,
+            onApply = { id ->
+                viewModel.setBoardSkin(id)
+                showBoardPicker = false
+            },
+            onCenteredChanged = viewModel::onBoardPickerCenteredChanged,
+            onDismiss = { showBoardPicker = false },
         )
     }
 }

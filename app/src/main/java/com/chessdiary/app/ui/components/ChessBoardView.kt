@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -45,12 +46,17 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.chessdiary.app.analysis.ChessBoard
 import com.chessdiary.app.analysis.ChessMove
 import com.chessdiary.app.analysis.MoveLabel
 import com.chessdiary.app.analysis.parseSquare
+import com.chessdiary.app.ui.theme.BoardSkin
 import com.chessdiary.app.ui.theme.CDTheme
+import com.chessdiary.app.ui.theme.LocalBoardSkin
+import com.chessdiary.app.ui.theme.rememberBoardSkinBitmap
 import com.chessdiary.app.ui.theme.ChessDiaryColors
 import kotlin.math.abs
 import kotlin.math.floor
@@ -156,9 +162,12 @@ fun ChessBoardView(
     bestMoveUci: String? = null,
     interactive: Boolean = true,
     frameless: Boolean = false,
+    skin: BoardSkin? = null,
     onSquareTap: (Int) -> Unit = {},
 ) {
     val colors = CDTheme.colors
+    val resolvedSkin = skin ?: LocalBoardSkin.current
+    val boardBitmap = rememberBoardSkinBitmap(resolvedSkin)
     val textMeasurer = rememberTextMeasurer()
     val currentTap by rememberUpdatedState(onSquareTap)
     val shape = RoundedCornerShape(6.dp)
@@ -219,15 +228,27 @@ fun ChessBoardView(
             val gridY = originY + margin
             val gridSize = cell * 8f
 
-            // Classic black-and-white squares.
-            for (row in 0..7) {
-                for (col in 0..7) {
-                    val square = squareAtView(col, row, flipped)
-                    drawRect(
-                        color = if (isLightSquare(square)) colors.boardLight else colors.boardDark,
-                        topLeft = Offset(gridX + col * cell, gridY + row * cell),
-                        size = Size(cell, cell),
-                    )
+            // Board surface: bundled texture when selected, otherwise the classic
+            // black-and-white squares.
+            if (boardBitmap != null) {
+                drawImage(
+                    image = boardBitmap,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(boardBitmap.width, boardBitmap.height),
+                    dstOffset = IntOffset(gridX.roundToInt(), gridY.roundToInt()),
+                    dstSize = IntSize(gridSize.roundToInt(), gridSize.roundToInt()),
+                    filterQuality = FilterQuality.Medium,
+                )
+            } else {
+                for (row in 0..7) {
+                    for (col in 0..7) {
+                        val square = squareAtView(col, row, flipped)
+                        drawRect(
+                            color = if (isLightSquare(square)) resolvedSkin.light else resolvedSkin.dark,
+                            topLeft = Offset(gridX + col * cell, gridY + row * cell),
+                            size = Size(cell, cell),
+                        )
+                    }
                 }
             }
 
@@ -244,7 +265,7 @@ fun ChessBoardView(
                     val square = squareAtView(0, row, flipped)
                     val rank = if (flipped) row + 1 else 8 - row
                     val layout = textMeasurer.measure(rank.toString(), style = insideStyle)
-                    val ink = if (isLightSquare(square)) colors.boardDark else colors.boardLight
+                    val ink = if (isLightSquare(square)) resolvedSkin.dark else resolvedSkin.light
                     drawText(
                         textLayoutResult = layout,
                         color = ink.copy(alpha = 0.86f),
@@ -258,7 +279,7 @@ fun ChessBoardView(
                     val square = squareAtView(col, 7, flipped)
                     val file = if (flipped) 7 - col else col
                     val layout = textMeasurer.measure(('A' + file).toString(), style = insideStyle)
-                    val ink = if (isLightSquare(square)) colors.boardDark else colors.boardLight
+                    val ink = if (isLightSquare(square)) resolvedSkin.dark else resolvedSkin.light
                     drawText(
                         textLayoutResult = layout,
                         color = ink.copy(alpha = 0.86f),
@@ -652,6 +673,7 @@ fun BoardWithEvalBar(
     bestMoveUci: String? = null,
     interactive: Boolean = true,
     frameless: Boolean = false,
+    skin: BoardSkin? = null,
     onSquareTap: (Int) -> Unit = {},
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -677,6 +699,7 @@ fun BoardWithEvalBar(
                 lastMoveLabel = lastMoveLabel,
                 bestMoveUci = bestMoveUci,
                 interactive = interactive,
+                skin = skin,
                 onSquareTap = onSquareTap,
             )
         }

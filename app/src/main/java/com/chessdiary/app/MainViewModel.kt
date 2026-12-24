@@ -195,6 +195,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val engineDepth: StateFlow<Int> = _engineDepth.asStateFlow()
 
+    private val _boardSkinId = MutableStateFlow(
+        prefs.getString(KEY_BOARD_SKIN, DEFAULT_BOARD_SKIN) ?: DEFAULT_BOARD_SKIN
+    )
+    val boardSkinId: StateFlow<String> = _boardSkinId.asStateFlow()
+
     val savedGames: StateFlow<List<SavedGameEntity>> = db.savedGameDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -239,6 +244,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putInt(KEY_ENGINE_DEPTH, clamped).apply()
         _engineDepth.value = clamped
         haptics.sliderTick()
+    }
+
+    fun setBoardSkin(id: String) {
+        if (id.isBlank()) return
+        prefs.edit().putString(KEY_BOARD_SKIN, id).apply()
+        _boardSkinId.value = id
+    }
+
+    /** Light tick when the board picker settles on a different centred board. */
+    fun onBoardPickerCenteredChanged() {
+        haptics.softSliderTick()
     }
 
     /** Called from the UI lifecycle observer when the app leaves the foreground. */
@@ -1189,6 +1205,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val KEY_HAPTICS = "haptics_enabled"
         private const val KEY_SOUND = "sound_enabled"
         private const val KEY_ENGINE_DEPTH = "engine_depth"
+        private const val KEY_BOARD_SKIN = "board_skin_id"
+        private const val DEFAULT_BOARD_SKIN = "classic"
         private const val KEY_BOARD_ENGINE_ELO = "board_engine_elo"
         private const val KEY_BOARD_CLOCK_TIME_CONTROL = "board_clock_time_control"
         private const val KEY_BOARD_CLOCK_CUSTOM_MINUTES = "board_clock_custom_minutes"

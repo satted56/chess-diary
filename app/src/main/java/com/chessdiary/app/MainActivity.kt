@@ -7,13 +7,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chessdiary.app.ui.navigation.ChessDiaryAppRoot
+import com.chessdiary.app.ui.theme.BoardSkins
 import com.chessdiary.app.ui.theme.ChessDiaryTheme
+import com.chessdiary.app.ui.theme.LocalBoardSkin
 
 class MainActivity : ComponentActivity() {
 
@@ -24,6 +28,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val boardSkinId by viewModel.boardSkinId.collectAsStateWithLifecycle()
+            val boardSkin = remember(boardSkinId) { BoardSkins.byId(boardSkinId) }
             val systemDark = isSystemInDarkTheme()
             val dark = when (themeMode) {
                 "dark" -> true
@@ -42,7 +48,9 @@ class MainActivity : ComponentActivity() {
             }
 
             ChessDiaryTheme(darkTheme = dark) {
-                ChessDiaryAppRoot(viewModel = viewModel)
+                CompositionLocalProvider(LocalBoardSkin provides boardSkin) {
+                    ChessDiaryAppRoot(viewModel = viewModel)
+                }
             }
         }
     }
