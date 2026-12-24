@@ -1,5 +1,6 @@
 package com.chessdiary.app.ui.navigation
 
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -76,12 +77,17 @@ fun ChessDiaryAppRoot(
     val reviewEval by viewModel.reviewEval.collectAsStateWithLifecycle()
     var showSettings by rememberSaveable { mutableStateOf(false) }
 
-    // Keep haptics silent while the app is in the background.
+    // Keep haptics silent and pause the chess clock while the app is in the
+    // background. Rotation recreates the activity but is not a background stop.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> viewModel.onAppBackground()
+                Lifecycle.Event.ON_STOP -> {
+                    val changingConfigurations =
+                        (lifecycleOwner as? Activity)?.isChangingConfigurations == true
+                    if (!changingConfigurations) viewModel.onAppBackground()
+                }
                 Lifecycle.Event.ON_START -> viewModel.onAppForeground()
                 else -> Unit
             }
@@ -191,6 +197,11 @@ fun ChessDiaryAppRoot(
                     onPlayerSideChange = viewModel::setBoardPlayerSide,
                     onEngineEloChange = viewModel::setBoardEngineElo,
                     onEloStepHaptic = viewModel::onEloSliderHaptic,
+                    onTimeControlChange = viewModel::setBoardTimeControl,
+                    onCustomClockMinutesChange = viewModel::setBoardCustomClockMinutes,
+                    onIncrementEnabledChange = viewModel::setBoardClockIncrementEnabled,
+                    onIncrementOptionChange = viewModel::setBoardClockIncrementOption,
+                    onCustomIncrementSecondsChange = viewModel::setBoardCustomIncrementSeconds,
                     onPlay = {
                         viewModel.startBoardGame()
                         navController.navigate(GAME_ROUTE) {
@@ -210,7 +221,11 @@ fun ChessDiaryAppRoot(
                     onReset = viewModel::boardReset,
                     onFlip = viewModel::boardFlip,
                     onAnalyze = viewModel::analyzeBoard,
-                    onBack = { navController.popBackStack() },
+                    onToggleClockPause = viewModel::toggleBoardClockPause,
+                    onBack = {
+                        viewModel.leaveBoardGame()
+                        navController.popBackStack()
+                    },
                     onOpenSettings = { showSettings = true },
                 )
             }

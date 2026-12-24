@@ -1,9 +1,15 @@
 package com.chessdiary.app.ui.screens
 
 import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -13,14 +19,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,9 +39,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.chessdiary.app.BOARD_ELO_STEP
@@ -38,10 +52,15 @@ import com.chessdiary.app.BOARD_MODE_ENGINE
 import com.chessdiary.app.BOARD_MODE_HUMAN
 import com.chessdiary.app.BoardState
 import com.chessdiary.app.MAX_BOARD_ELO
+import com.chessdiary.app.MAX_CUSTOM_CLOCK_MINUTES
+import com.chessdiary.app.MAX_CUSTOM_INCREMENT_SECONDS
 import com.chessdiary.app.MIN_BOARD_ELO
+import com.chessdiary.app.MIN_CUSTOM_CLOCK_MINUTES
+import com.chessdiary.app.MIN_CUSTOM_INCREMENT_SECONDS
 import com.chessdiary.app.analysis.SIDE_BLACK
 import com.chessdiary.app.analysis.SIDE_WHITE
 import com.chessdiary.app.snapBoardElo
+import com.chessdiary.app.ui.components.MinimalTextField
 import com.chessdiary.app.ui.components.OutlineCard
 import com.chessdiary.app.ui.components.PillButton
 import com.chessdiary.app.ui.components.SectionLabel
@@ -49,7 +68,27 @@ import com.chessdiary.app.ui.components.SegmentedControl
 import com.chessdiary.app.ui.theme.CDTheme
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val TIME_CONTROL_ENTRIES = listOf(
+    "none" to "No timer",
+    "1" to "1 min",
+    "3" to "3 min",
+    "5" to "5 min",
+    "10" to "10 min",
+    "15" to "15 min",
+    "30" to "30 min",
+    "custom" to "Custom",
+)
+
+private val INCREMENT_ENTRIES = listOf(
+    "1" to "+1 sec",
+    "2" to "+2 sec",
+    "3" to "+3 sec",
+    "5" to "+5 sec",
+    "10" to "+10 sec",
+    "custom" to "Custom",
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BoardSetupScreen(
     state: BoardState,
@@ -57,11 +96,18 @@ fun BoardSetupScreen(
     onPlayerSideChange: (String) -> Unit,
     onEngineEloChange: (Int) -> Unit,
     onEloStepHaptic: (View, Boolean) -> Unit,
+    onTimeControlChange: (String) -> Unit,
+    onCustomClockMinutesChange: (Int) -> Unit,
+    onIncrementEnabledChange: (Boolean) -> Unit,
+    onIncrementOptionChange: (String) -> Unit,
+    onCustomIncrementSecondsChange: (Int) -> Unit,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = CDTheme.colors
     val view = LocalView.current
+    var showCustomTimeDialog by remember { mutableStateOf(false) }
+    var showCustomIncrementDialog by remember { mutableStateOf(false) }
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -190,6 +236,87 @@ fun BoardSetupScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.muted,
                     )
+
+                    Spacer(Modifier.height(20.dp))
+                    SectionLabel("Time control")
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TIME_CONTROL_ENTRIES.forEach { (value, label) ->
+                            ChoiceChip(
+                                text = label,
+                                selected = state.clockTimeControl == value,
+                                onClick = {
+                                    if (value == "custom") {
+                                        showCustomTimeDialog = true
+                                    } else {
+                                        onTimeControlChange(value)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    if (state.clockTimeControl == "custom") {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Custom time: ${state.clockCustomMinutes} min",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.muted,
+                        )
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            SectionLabel("Increment")
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Add time after each move.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.muted,
+                            )
+                        }
+                        Switch(
+                            checked = state.clockIncrementEnabled,
+                            onCheckedChange = onIncrementEnabledChange,
+                        )
+                    }
+                    if (state.clockIncrementEnabled) {
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            INCREMENT_ENTRIES.forEach { (value, label) ->
+                                ChoiceChip(
+                                    text = label,
+                                    selected = state.clockIncrementOption == value,
+                                    onClick = {
+                                        if (value == "custom") {
+                                            showCustomIncrementDialog = true
+                                        } else {
+                                            onIncrementOptionChange(value)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        if (state.clockIncrementOption == "custom") {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "Custom increment: +${state.clockCustomIncrementSeconds} sec",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.muted,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -204,4 +331,127 @@ fun BoardSetupScreen(
             )
         }
     }
+
+    if (showCustomTimeDialog) {
+        CustomNumberDialog(
+            title = "Custom time control",
+            initialValue = state.clockCustomMinutes,
+            unitLabel = "minutes",
+            minValue = MIN_CUSTOM_CLOCK_MINUTES,
+            maxValue = MAX_CUSTOM_CLOCK_MINUTES,
+            onConfirm = { minutes ->
+                showCustomTimeDialog = false
+                onCustomClockMinutesChange(minutes)
+            },
+            onDismiss = { showCustomTimeDialog = false },
+        )
+    }
+
+    if (showCustomIncrementDialog) {
+        CustomNumberDialog(
+            title = "Custom increment",
+            initialValue = state.clockCustomIncrementSeconds,
+            unitLabel = "seconds",
+            minValue = MIN_CUSTOM_INCREMENT_SECONDS,
+            maxValue = MAX_CUSTOM_INCREMENT_SECONDS,
+            onConfirm = { seconds ->
+                showCustomIncrementDialog = false
+                onCustomIncrementSecondsChange(seconds)
+            },
+            onDismiss = { showCustomIncrementDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun ChoiceChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = CDTheme.colors
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .clip(shape)
+            .background(if (selected) colors.primary else colors.surfaceMuted)
+            .border(1.dp, if (selected) colors.primary else colors.border, shape)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) colors.onPrimary else colors.text,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun CustomNumberDialog(
+    title: String,
+    initialValue: Int,
+    unitLabel: String,
+    minValue: Int,
+    maxValue: Int,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = CDTheme.colors
+    var text by remember { mutableStateOf(initialValue.toString()) }
+    val parsed = text.trim().toIntOrNull()
+    val valid = parsed != null && parsed in minValue..maxValue
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        titleContentColor = colors.text,
+        textContentColor = colors.muted,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.text,
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "Enter $minValue to $maxValue $unitLabel.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+                Spacer(Modifier.height(12.dp))
+                MinimalTextField(
+                    value = text,
+                    onValueChange = { next ->
+                        if (next.length <= 3 && next.all { it.isDigit() }) text = next
+                    },
+                    placeholder = initialValue.toString(),
+                    isError = text.isNotEmpty() && !valid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            }
+        },
+        confirmButton = {
+            PillButton(
+                text = "Set",
+                onClick = { parsed?.let(onConfirm) },
+                enabled = valid,
+                minHeight = 40.dp,
+                horizontalPadding = 16.dp,
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = colors.text)
+            }
+        },
+    )
 }

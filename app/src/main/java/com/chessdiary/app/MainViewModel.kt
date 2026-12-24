@@ -2,6 +2,7 @@ package com.chessdiary.app
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import android.view.View
 import androidx.lifecycle.AndroidViewModel
 import androidx.room.withTransaction
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -114,6 +116,12 @@ data class BoardState(
     val mode: String = BOARD_MODE_ENGINE,
     val playerSide: String = SIDE_WHITE,
     val engineElo: Int = DEFAULT_BOARD_ELO,
+    val clockTimeControl: String = DEFAULT_CLOCK_TIME_CONTROL,
+    val clockCustomMinutes: Int = DEFAULT_CUSTOM_CLOCK_MINUTES,
+    val clockIncrementEnabled: Boolean = false,
+    val clockIncrementOption: String = DEFAULT_CLOCK_INCREMENT_OPTION,
+    val clockCustomIncrementSeconds: Int = DEFAULT_CUSTOM_INCREMENT_SECONDS,
+    val clock: BoardClockState = BoardClockState(),
 )
 
 sealed interface AnalysisState {
@@ -153,7 +161,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _board = MutableStateFlow(
         BoardState(
-            engineElo = snapBoardElo(prefs.getInt(KEY_BOARD_ENGINE_ELO, DEFAULT_BOARD_ELO))
+            engineElo = snapBoardElo(prefs.getInt(KEY_BOARD_ENGINE_ELO, DEFAULT_BOARD_ELO)),
+            clockTimeControl = prefs.getString(KEY_BOARD_CLOCK_TIME_CONTROL, DEFAULT_CLOCK_TIME_CONTROL)
+                ?.takeIf { it in CLOCK_TIME_CONTROLS }
+                ?: DEFAULT_CLOCK_TIME_CONTROL,
+            clockCustomMinutes = prefs.getInt(KEY_BOARD_CLOCK_CUSTOM_MINUTES, DEFAULT_CUSTOM_CLOCK_MINUTES)
+                .coerceIn(MIN_CUSTOM_CLOCK_MINUTES, MAX_CUSTOM_CLOCK_MINUTES),
+            clockIncrementEnabled = prefs.getBoolean(KEY_BOARD_CLOCK_INCREMENT_ENABLED, false),
+            clockIncrementOption = prefs.getString(KEY_BOARD_CLOCK_INCREMENT_OPTION, DEFAULT_CLOCK_INCREMENT_OPTION)
+                ?.takeIf { it in CLOCK_INCREMENT_OPTIONS }
+                ?: DEFAULT_CLOCK_INCREMENT_OPTION,
+            clockCustomIncrementSeconds = prefs.getInt(KEY_BOARD_CLOCK_CUSTOM_INCREMENT, DEFAULT_CUSTOM_INCREMENT_SECONDS)
+                .coerceIn(MIN_CUSTOM_INCREMENT_SECONDS, MAX_CUSTOM_INCREMENT_SECONDS),
         )
     )
     val board: StateFlow<BoardState> = _board.asStateFlow()
@@ -183,6 +202,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var analysisJob: Job? = null
     private var liveEvalJob: Job? = null
     private var engineMoveJob: Job? = null
+    private var boardClockJob: Job? = null
     private var reviewEvalJob: Job? = null
     private val reviewEvalCache = mutableMapOf<String, WhiteEval>()
 
@@ -224,6 +244,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Called from the UI lifecycle observer when the app leaves the foreground. */
     fun onAppBackground() {
         haptics.pause()
+        pauseBoardClock()
     }
 
     /** Called from the UI lifecycle observer when the app returns. */
@@ -387,11 +408,151 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         haptics.eloSliderStep(view, atBoundary)
     }
 
+    fun setBoardTimeControl(option: String) {
+        val normalized = if (option in CLOCK_TIME_CONTROLS) option else DEFAULT_CLOCK_TIME_CONTROL
+        prefs.edit().putString(KEY_BOARD_CLOCK_TIME_CONTROL, normalized).apply()
+        _board.update { it.copy(clockTimeControl = normalized) }
+    }
+
+    fun setBoardCustomClockMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(MIN_CUSTOM_CLOCK_MINUTES, MAX_CUSTOM_CLOCK_MINUTES)
+        prefs.edit().putInt(KEY_BOARD_CLOCK_CUSTOM_MINUTES, clamped).apply()
+        _board.update { it.copy(clockTimeControl = "custom", clockCustomMinutes = clamped) }
+    }
+
+    fun setBoardClockIncrementEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BOARD_CLOCK_INCREMENT_ENABLED, enabled).apply()
+        _board.update { it.copy(clockIncrementEnabled = enabled) }
+    }
+
+    fun setBoardClockIncrementOption(option: String) {
+        val normalized = if (option in CLOCK_INCREMENT_OPTIONS) option else DEFAULT_CLOCK_INCREMENT_OPTION
+        prefs.edit().putString(KEY_BOARD_CLOCK_INCREMENT_OPTION, normalized).apply()
+        _board.update { it.copy(clockIncrementOption = normalized) }
+    }
+
+    fun setBoardCustomIncrementSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(MIN_CUSTOM_INCREMENT_SECONDS, MAX_CUSTOM_INCREMENT_SECONDS)
+        prefs.edit().putInt(KEY_BOARD_CLOCK_CUSTOM_INCREMENT, clamped).apply()
+        _board.update { it.copy(clockIncrementOption = "custom", clockCustomIncrementSeconds = clamped) }
+    }
+
+    fun pauseBoardClock() {
+        val clock = _board.value.clock
+        if (!clock.running) return
+        val now = SystemClock.elapsedRealtime()
+        stopBoardClockTicker()
+        _board.update { current ->
+            if (!current.clock.running) current else current.copy(clock = current.clock.pausedAt(now))
+        }
+    }
+
+    fun resumeBoardClock() {
+        val clock = _board.value.clock
+        if (!clock.enabled || clock.finished || !clock.paused) return
+        val now = SystemClock.elapsedRealtime()
+        val resumed = clock.resumedAt(now)
+        _board.update { it.copy(clock = resumed) }
+        if (resumed.running) startBoardClockTicker()
+    }
+
+    fun toggleBoardClockPause() {
+        val clock = _board.value.clock
+        if (!clock.enabled || clock.finished) return
+        if (clock.paused) resumeBoardClock() else pauseBoardClock()
+    }
+
+    fun leaveBoardGame() {
+        stopBoardClockTicker()
+        val clock = _board.value.clock
+        if (clock.enabled && !clock.finished) {
+            val now = SystemClock.elapsedRealtime()
+            _board.update { it.copy(clock = it.clock.stopped(now)) }
+        }
+    }
+
+    private fun startBoardClockTicker() {
+        boardClockJob?.cancel()
+        boardClockJob = viewModelScope.launch {
+            while (isActive) {
+                val now = SystemClock.elapsedRealtime()
+                val current = _board.value
+                val clock = current.clock
+                if (!clock.running) break
+                val active = clock.activeSide ?: break
+                if (clock.remainingMs(active, now) <= 0L) {
+                    handleBoardClockTimeout(active, now)
+                    break
+                }
+                _board.update { state ->
+                    val latest = state.clock
+                    if (latest.running && latest.runningSinceMs == clock.runningSinceMs && latest.activeSide == active) {
+                        state.copy(clock = latest.copy(nowMs = now))
+                    } else {
+                        state
+                    }
+                }
+                delay(50L)
+            }
+        }
+    }
+
+    private fun stopBoardClockTicker() {
+        boardClockJob?.cancel()
+        boardClockJob = null
+    }
+
+    private fun handleBoardClockTimeout(flaggedSide: String, now: Long) {
+        val state = _board.value
+        val clock = state.clock
+        if (!clock.enabled || clock.finished) return
+        stopBoardClockTicker()
+        val outcome = timeoutOutcome(flaggedSide, state.board)
+        _board.update { current ->
+            if (!current.clock.enabled || current.clock.finished) {
+                current
+            } else {
+                current.copy(
+                    clock = current.clock.stopped(now, outcome),
+                    selected = null,
+                    targets = emptyList(),
+                    promotion = null,
+                )
+            }
+        }
+    }
+
+    private fun checkBoardClockLive(now: Long): Boolean {
+        val state = _board.value
+        val clock = state.clock
+        if (!clock.enabled) return true
+        if (clock.paused || clock.finished) return false
+        val active = clock.activeSide ?: return true
+        if (clock.remainingMs(active, now) <= 0L) {
+            handleBoardClockTimeout(active, now)
+            return false
+        }
+        return true
+    }
+
     fun startBoardGame() {
         val state = _board.value
         liveEvalJob?.cancel()
         engineMoveJob?.cancel()
         engineMoveJob = null
+        stopBoardClockTicker()
+        val now = SystemClock.elapsedRealtime()
+        val minutes = boardClockMinutes(state.clockTimeControl, state.clockCustomMinutes)
+        val incrementSeconds = boardIncrementSeconds(
+            state.clockIncrementEnabled,
+            state.clockIncrementOption,
+            state.clockCustomIncrementSeconds,
+        )
+        val newClock = if (state.mode == BOARD_MODE_HUMAN && minutes > 0) {
+            startBoardClock(minutes, incrementSeconds, now)
+        } else {
+            BoardClockState()
+        }
         val next = state.copy(
             moves = emptyList(),
             sanMoves = emptyList(),
@@ -404,8 +565,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             liveEval = null,
             evaluating = false,
             error = null,
+            clock = newClock,
         )
         _board.value = next
+        if (newClock.running) startBoardClockTicker()
         scheduleLiveEval(next)
     }
 
@@ -415,6 +578,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val state = _board.value
         if (state.promotion != null) return
         if (state.mode == BOARD_MODE_ENGINE && sideToMove(state.board) != state.playerSide) return
+        if (state.clock.enabled) {
+            if (state.clock.paused || state.clock.finished) return
+            if (!checkBoardClockLive(SystemClock.elapsedRealtime())) return
+        }
         val board = state.board
 
         val selected = state.selected
@@ -457,7 +624,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun choosePromotion(piece: Char) {
-        val prompt = _board.value.promotion ?: return
+        val state = _board.value
+        if (state.clock.enabled && (state.clock.paused || state.clock.finished)) return
+        val prompt = state.promotion ?: return
         val move = prompt.moves.firstOrNull {
             it.promotion?.uppercaseChar() == piece.uppercaseChar()
         } ?: return
@@ -470,22 +639,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun playBoardMove(move: ChessMove) {
         val state = _board.value
+        val now = SystemClock.elapsedRealtime()
+        if (state.clock.enabled) {
+            if (state.clock.paused || state.clock.finished) return
+            if (!checkBoardClockLive(now)) return
+        }
         val baseMoves = state.moves.take(state.viewPly)
         val baseSans = state.sanMoves.take(state.viewPly)
         val before = state.board
+        val nextBoard = before.applyMove(move)
+        val boardTerminal = nextBoard.isCheckmate() ||
+            nextBoard.isStalemate() ||
+            nextBoard.isInsufficientMaterial() ||
+            nextBoard.isFiftyMoveRule()
+        val nextClock = if (state.clock.enabled) {
+            stopBoardClockTicker()
+            state.clock.afterMove(now, sideToMove(before), gameContinues = !boardTerminal)
+        } else {
+            state.clock
+        }
         val newState = state.copy(
             moves = baseMoves + move.uci(),
             sanMoves = baseSans + before.san(move),
             viewPly = baseMoves.size + 1,
-            board = before.applyMove(move),
+            board = nextBoard,
             selected = null,
             targets = emptyList(),
             promotion = null,
             liveEval = null,
             evaluating = false,
             error = null,
+            clock = nextClock,
         )
         _board.value = newState
+        if (newState.clock.running) startBoardClockTicker()
         moveFeedback.onMoveMade(
             soundEnabled = _soundEnabled.value,
             hapticsEnabled = _hapticsEnabled.value,
@@ -496,6 +683,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun boardUndo() {
         val state = _board.value
         if (state.moves.isEmpty()) return
+        if (state.clock.enabled && (state.clock.paused || state.clock.finished)) return
         var drop = 1
         if (state.mode == BOARD_MODE_ENGINE && state.moves.size > 1) {
             val afterOne = replayBoard(state.moves, state.moves.size - 1)
@@ -503,6 +691,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val newMoves = state.moves.dropLast(drop)
         val newSans = state.sanMoves.dropLast(drop)
+        if (state.clock.enabled) {
+            val now = SystemClock.elapsedRealtime()
+            val newBoard = replayBoard(newMoves, newMoves.size)
+            stopBoardClockTicker()
+            val settled = state.clock.settled(now).copy(
+                activeSide = sideToMove(newBoard),
+                runningSinceMs = now,
+                paused = false,
+                finished = false,
+                outcome = null,
+                nowMs = now,
+            )
+            val newState = state.copy(
+                moves = newMoves,
+                sanMoves = newSans,
+                viewPly = newMoves.size,
+                board = newBoard,
+                selected = null,
+                targets = emptyList(),
+                promotion = null,
+                liveEval = null,
+                evaluating = false,
+                error = null,
+                clock = settled,
+            )
+            _board.value = newState
+            if (settled.running) startBoardClockTicker()
+            scheduleLiveEval(newState)
+            return
+        }
         updateBoardView(
             state,
             moves = newMoves,
@@ -513,6 +731,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun boardReset() {
         val state = _board.value
+        if (state.clock.enabled) {
+            liveEvalJob?.cancel()
+            stopBoardClockTicker()
+            val now = SystemClock.elapsedRealtime()
+            val freshClock = startBoardClock(
+                boardClockMinutes(state.clockTimeControl, state.clockCustomMinutes),
+                boardIncrementSeconds(
+                    state.clockIncrementEnabled,
+                    state.clockIncrementOption,
+                    state.clockCustomIncrementSeconds,
+                ),
+                now,
+            )
+            val newState = state.copy(
+                moves = emptyList(),
+                sanMoves = emptyList(),
+                viewPly = 0,
+                board = ChessBoard.fromFen(ChessBoard.START_FEN),
+                selected = null,
+                targets = emptyList(),
+                promotion = null,
+                liveEval = null,
+                evaluating = false,
+                error = null,
+                clock = freshClock,
+            )
+            _board.value = newState
+            startBoardClockTicker()
+            scheduleLiveEval(newState)
+            return
+        }
         updateBoardView(state, moves = emptyList(), sans = emptyList(), viewPly = 0)
     }
 
@@ -579,6 +828,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun analyzeBoard() {
         val state = _board.value
+        if (state.clock.running) pauseBoardClock()
         if (state.moves.isEmpty()) {
             _board.update { it.copy(error = "Play at least one move first.") }
             return
@@ -905,6 +1155,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         analysisJob?.cancel()
         liveEvalJob?.cancel()
         engineMoveJob?.cancel()
+        boardClockJob?.cancel()
         reviewEvalJob?.cancel()
         moveFeedback.release()
         haptics.release()
@@ -939,6 +1190,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val KEY_SOUND = "sound_enabled"
         private const val KEY_ENGINE_DEPTH = "engine_depth"
         private const val KEY_BOARD_ENGINE_ELO = "board_engine_elo"
+        private const val KEY_BOARD_CLOCK_TIME_CONTROL = "board_clock_time_control"
+        private const val KEY_BOARD_CLOCK_CUSTOM_MINUTES = "board_clock_custom_minutes"
+        private const val KEY_BOARD_CLOCK_INCREMENT_ENABLED = "board_clock_increment_enabled"
+        private const val KEY_BOARD_CLOCK_INCREMENT_OPTION = "board_clock_increment_option"
+        private const val KEY_BOARD_CLOCK_CUSTOM_INCREMENT = "board_clock_custom_increment"
         private const val KEY_CHESS_COM_USER = "chess_com_username"
         private val RESULTS = setOf("1-0", "0-1", "1/2-1/2")
     }

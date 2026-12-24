@@ -1,6 +1,8 @@
 package com.chessdiary.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.AlertDialog
@@ -39,9 +43,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.chessdiary.app.BOARD_MODE_ENGINE
 import com.chessdiary.app.BoardState
+import com.chessdiary.app.formatClockTime
+import com.chessdiary.app.isLowClockTime
 import com.chessdiary.app.analysis.SIDE_BLACK
 import com.chessdiary.app.analysis.SIDE_WHITE
 import com.chessdiary.app.ui.components.ChessBoardView
@@ -66,10 +73,12 @@ fun BoardScreen(
     onReset: () -> Unit,
     onFlip: () -> Unit,
     onAnalyze: () -> Unit,
+    onToggleClockPause: () -> Unit,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    BackHandler { onBack() }
     LaunchedEffect(Unit) { onEnsureEval() }
 
     val colors = CDTheme.colors
@@ -79,6 +88,13 @@ fun BoardScreen(
     val humanTurn = state.mode != BOARD_MODE_ENGINE || sideToMove == state.playerSide
     val live = state.liveEval?.takeIf { it.fen == fen }
     val lastMove = state.moves.getOrNull(state.viewPly - 1)
+    val clock = state.clock
+    val clockEnabled = clock.enabled
+    val clockNow = clock.nowMs
+    val topSide = if (state.flipped) SIDE_WHITE else SIDE_BLACK
+    val bottomSide = if (state.flipped) SIDE_BLACK else SIDE_WHITE
+    val topRemaining = clock.remainingMs(topSide, clockNow)
+    val bottomRemaining = clock.remainingMs(bottomSide, clockNow)
 
     var hintFen by remember { mutableStateOf<String?>(null) }
     var dismissedResultFen by remember { mutableStateOf<String?>(null) }
@@ -89,11 +105,13 @@ fun BoardScreen(
         if (hintFen != null && hintFen != fen) hintFen = null
     }
 
-    val terminal = board.isCheckmate() ||
+    val boardTerminal = board.isCheckmate() ||
         board.isStalemate() ||
         board.isInsufficientMaterial() ||
         board.isFiftyMoveRule()
+    val terminal = boardTerminal || (clockEnabled && clock.finished)
     val resultText = when {
+        clockEnabled && clock.finished && clock.outcome != null -> clock.outcome
         board.isCheckmate() -> "Checkmate · ${if (board.sideToMove == 'w') "Black" else "White"} wins"
         board.isStalemate() -> "Draw · stalemate"
         board.isInsufficientMaterial() -> "Draw · insufficient material"
@@ -119,7 +137,7 @@ fun BoardScreen(
         val width = maxWidth
         val height = maxHeight
         val labelHeight = 44.dp
-        val bottomBarReserve = 96.dp
+        val bottomBarReserve = if (clockEnabled) 152.dp else 96.dp
         // Reference geometry: on a 1080 x 2424 screen the board spans y=784..1864
         // (width 100%, height = width). Scale the vertical position with width.
         val targetBoardTop = width * (784f / 1080f)
@@ -135,20 +153,36 @@ fun BoardScreen(
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
-        // Only the opponent / turn label above the board.
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .padding(top = labelTop)
-                .height(labelHeight),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = opponentLabel,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.text,
+        if (clockEnabled) {
+            // Top player's clock, on that player's side of the board.
+            PlayerClockCard(
+                side = topSide,
+                remainingMs = topRemaining,
+                active = clock.activeSide == topSide && !clock.finished,
+                paused = clock.paused,
+                finished = clock.finished,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = labelTop, start = 12.dp, end = 12.dp)
+                    .fillMaxWidth()
+                    .height(labelHeight),
             )
+        } else {
+            // Only the opponent / turn label above the board.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(top = labelTop)
+                    .height(labelHeight),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = opponentLabel,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.text,
+                )
+            }
         }
 
         // Full-width square board with no frame/padding; coordinates are drawn
@@ -166,12 +200,32 @@ fun BoardScreen(
                 legalTargets = state.targets,
                 lastMoveUci = lastMove,
                 bestMoveUci = hintArrow,
-                interactive = humanTurn && !terminal,
+                interactive = humanTurn && !terminal && !(clockEnabled && clock.paused),
                 frameless = true,
                 onSquareTap = onSquareTap,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f),
+            )
+        }
+
+        if (clockEnabled) {
+            // Bottom player's clock, on that player's side of the board.
+            PlayerClockCard(
+                side = bottomSide,
+                remainingMs = bottomRemaining,
+                active = clock.activeSide == bottomSide && !clock.finished,
+                paused = clock.paused,
+                finished = clock.finished,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(
+                        top = boardTop + width + 8.dp,
+                        start = 12.dp,
+                        end = 12.dp,
+                    )
+                    .fillMaxWidth()
+                    .height(labelHeight),
             )
         }
 
@@ -182,11 +236,17 @@ fun BoardScreen(
                 color = colors.error,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 108.dp, start = 20.dp, end = 20.dp),
+                    .padding(
+                        bottom = if (clockEnabled) 156.dp else 108.dp,
+                        start = 20.dp,
+                        end = 20.dp,
+                    ),
             )
         }
 
-        // Bottom action bar: Options, Abort, Hint, Undo (icon + label).
+        // Bottom action bar: Options, Abort, Hint, Undo (icon + label), plus
+        // Pause/Resume when a two-player clock is active.
+        val actionPadding = if (clockEnabled) 8.dp else 14.dp
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -201,12 +261,24 @@ fun BoardScreen(
                 icon = Icons.Rounded.Tune,
                 label = "Options",
                 onClick = { showOptions = true },
+                horizontalPadding = actionPadding,
             )
             GameActionButton(
                 icon = Icons.Rounded.Close,
                 label = "Abort",
                 onClick = { showAbort = true },
+                horizontalPadding = actionPadding,
             )
+            if (clockEnabled) {
+                GameActionButton(
+                    icon = if (clock.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                    label = if (clock.paused) "Resume" else "Pause",
+                    active = clock.paused,
+                    enabled = !clock.finished,
+                    onClick = onToggleClockPause,
+                    horizontalPadding = actionPadding,
+                )
+            }
             GameActionButton(
                 icon = Icons.Rounded.Lightbulb,
                 label = "Hint",
@@ -215,12 +287,14 @@ fun BoardScreen(
                     hintFen = fen
                     onEnsureEval()
                 },
+                horizontalPadding = actionPadding,
             )
             GameActionButton(
                 icon = Icons.Rounded.Undo,
                 label = "Undo",
-                enabled = state.moves.isNotEmpty() && !terminal,
+                enabled = state.moves.isNotEmpty() && !terminal && !(clockEnabled && clock.paused),
                 onClick = onUndo,
+                horizontalPadding = actionPadding,
             )
         }
     }
@@ -418,12 +492,77 @@ fun BoardScreen(
 }
 
 @Composable
+private fun PlayerClockCard(
+    side: String,
+    remainingMs: Long,
+    active: Boolean,
+    paused: Boolean,
+    finished: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = CDTheme.colors
+    val shape = RoundedCornerShape(14.dp)
+    val lowTime = isLowClockTime(remainingMs)
+    val borderColor = when {
+        active && lowTime -> colors.error
+        active -> colors.primary
+        else -> colors.border
+    }
+    val background = when {
+        active && lowTime -> colors.error.copy(alpha = 0.10f)
+        active -> colors.primary.copy(alpha = 0.10f)
+        else -> colors.surface
+    }
+    val status = when {
+        active && paused -> "Paused"
+        active -> "To move"
+        finished && remainingMs == 0L -> "Out of time"
+        else -> null
+    }
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(background)
+            .border(if (active) 1.5.dp else 1.dp, borderColor, shape)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = side,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (active) colors.text else colors.muted,
+                maxLines = 1,
+            )
+            if (status != null) {
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (active && lowTime) colors.error else if (active) colors.primary else colors.muted,
+                    maxLines = 1,
+                )
+            }
+        }
+        Text(
+            text = formatClockTime(remainingMs),
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = if (lowTime) colors.error else colors.text,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun GameActionButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
     active: Boolean = false,
+    horizontalPadding: Dp = 14.dp,
 ) {
     val colors = CDTheme.colors
     Column(
@@ -431,7 +570,7 @@ private fun GameActionButton(
             .clip(RoundedCornerShape(16.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .alpha(if (enabled) 1f else 0.38f)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = horizontalPadding, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(

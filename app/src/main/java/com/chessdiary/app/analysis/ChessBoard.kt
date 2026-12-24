@@ -120,6 +120,36 @@ class ChessBoard private constructor(
         return false
     }
 
+    /**
+     * Whether [forWhite] still has enough material to possibly deliver checkmate.
+     * Lone king, king plus one minor piece, and only same-coloured bishops are
+     * insufficient (used for timeouts, where the opponent wins unless they can mate).
+     */
+    fun hasSufficientMaterial(forWhite: Boolean): Boolean {
+        var knights = 0
+        var bishops = 0
+        val bishopSquareColors = mutableSetOf<Int>()
+        for (square in 0 until 64) {
+            val piece = squares[square]
+            if (piece == EMPTY) continue
+            if (piece.isUpperCase() != forWhite) continue
+            when (piece.uppercaseChar()) {
+                'P', 'R', 'Q' -> return true
+                'N' -> knights++
+                'B' -> {
+                    bishops++
+                    bishopSquareColors.add((square % 8 + square / 8) % 2)
+                }
+                else -> Unit
+            }
+        }
+        val minors = knights + bishops
+        if (minors == 0) return false
+        if (minors == 1) return false
+        if (knights == 0 && bishops >= 2 && bishopSquareColors.size == 1) return false
+        return true
+    }
+
     fun isGameOver(): Boolean =
         isCheckmate() || isStalemate() || isInsufficientMaterial() || isFiftyMoveRule()
 
