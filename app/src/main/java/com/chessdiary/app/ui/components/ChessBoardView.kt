@@ -3,6 +3,7 @@ package com.chessdiary.app.ui.components
 import android.content.Context
 import android.os.Build
 import android.view.accessibility.AccessibilityManager
+import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -303,6 +304,8 @@ fun ChessBoardView(
     val lastPos: Offset by lastPosState
     val dragMovedState = remember { mutableStateOf<Boolean>(false) }
     val dragMoved: Boolean by dragMovedState
+    val dragPositionState = remember { mutableStateOf<Offset>(Offset.Zero) }
+    val dragPosition: Offset by dragPositionState
     val currentTap by rememberUpdatedState(onSquareTap)
     val currentDragEnd by rememberUpdatedState(onSquareDragEnd)
 
@@ -363,29 +366,52 @@ fun ChessBoardView(
         modifier = containerModifier
             .onSizeChanged { boardSizeState.value = it }
             .semantics { contentDescription = "Chess board" }
+            // Tap gestures in their own pointer input block so they never
+            // interfere with drag detection.
+            .pointerInput(interactive) {
+                if (!interactive) return@pointerInput
+                detectTapGestures { offset: Offset ->
+                    val sq = squareAt(offset, boardSize, flipped, frameless)
+                    if (sq != null) {
+                        currentTap(sq)
+                    }
+                }
+            }
+            // Drag gestures in a separate pointer input block.
             .pointerInput(interactive, board, flipped, shakeSquare) {
                 if (!interactive) return@pointerInput
                 detectDragGestures(
                     onDragStart = { offset: Offset ->
+                        Log.d("ChessBoardView", "onDragStart offset=$offset boardSize=$boardSize")
                         dragMovedState.value = false
+                        dragPositionState.value = offset
                         lastPosState.value = offset
                         val sq = squareAt(offset, boardSize, flipped, frameless)
                         if (sq != null && board.pieceAt(sq) != '.' && isOwnPiece(board, sq)) {
                             dragStartSquareState.value = sq
+                            Log.d("ChessBoardView", "dragStartSquare=$sq piece=${board.pieceAt(sq)}")
+                        } else {
+                            dragStartSquareState.value = null
                         }
                     },
                     onDrag = { change: PointerInputChange, offset: Offset ->
+                        Log.d("ChessBoardView", "onDrag offset=$offset changePos=${change.position} changePrevPos=${change.previousPosition}")
                         dragMovedState.value = true
-                        lastPosState.value = offset
+                        // Accumulate the drag delta so the piece follows the finger.
+                        dragPositionState.value += change.position - change.previousPosition
+                        change.consume()
+                        lastPosState.value = dragPositionState.value
                         val start = dragStartSquareState.value
                         if (start != null) {
-                            dragState.value = DragState(start, board.pieceAt(start), offset)
+                            dragState.value = DragState(start, board.pieceAt(start), dragPositionState.value)
                         }
                     },
                     onDragEnd = {
+                        Log.d("ChessBoardView", "onDragEnd dragMoved=$dragMoved start=$dragStartSquare")
                         val start = dragStartSquareState.value
                         dragStartSquareState.value = null
                         dragMovedState.value = false
+                        dragPositionState.value = Offset.Zero
                         dragState.value = null
                         if (start != null) {
                             val endSquare = squareAt(lastPosState.value, boardSize, flipped, frameless)
@@ -397,8 +423,10 @@ fun ChessBoardView(
                         }
                     },
                     onDragCancel = {
+                        Log.d("ChessBoardView", "onDragCancel")
                         dragStartSquareState.value = null
                         dragMovedState.value = false
+                        dragPositionState.value = Offset.Zero
                         dragState.value = null
                     },
                 )
