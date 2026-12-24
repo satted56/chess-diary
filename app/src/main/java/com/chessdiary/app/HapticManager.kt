@@ -6,6 +6,8 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import android.view.View
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -154,6 +156,29 @@ class HapticManager(
                 if (canVibrate()) playSoftSliderTick()
             }
         }
+    }
+
+    /**
+     * Pixel-style Elo slider step tick. Uses the native View haptic constants so the
+     * system touch-feedback setting is respected: SEGMENT_FREQUENT_TICK on Android 14+,
+     * CLOCK_TICK below that; the min/max endpoints get a slightly stronger CONFIRM click.
+     */
+    fun eloSliderStep(view: View, atBoundary: Boolean) {
+        if (!canVibrate()) return
+        val constant = if (atBoundary) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                HapticFeedbackConstants.CONFIRM
+            } else {
+                HapticFeedbackConstants.CLOCK_TICK
+            }
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+            } else {
+                HapticFeedbackConstants.CLOCK_TICK
+            }
+        }
+        runCatching { view.performHapticFeedback(constant) }
     }
 
     fun release() {

@@ -1,9 +1,7 @@
 package com.chessdiary.app.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import android.view.View
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,41 +13,55 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.chessdiary.app.BOARD_ELO_LEVELS
+import com.chessdiary.app.BOARD_ELO_STEP
 import com.chessdiary.app.BOARD_MODE_ENGINE
 import com.chessdiary.app.BOARD_MODE_HUMAN
 import com.chessdiary.app.BoardState
+import com.chessdiary.app.MAX_BOARD_ELO
+import com.chessdiary.app.MIN_BOARD_ELO
 import com.chessdiary.app.analysis.SIDE_BLACK
 import com.chessdiary.app.analysis.SIDE_WHITE
+import com.chessdiary.app.snapBoardElo
 import com.chessdiary.app.ui.components.OutlineCard
 import com.chessdiary.app.ui.components.PillButton
 import com.chessdiary.app.ui.components.SectionLabel
 import com.chessdiary.app.ui.components.SegmentedControl
 import com.chessdiary.app.ui.theme.CDTheme
+import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BoardSetupScreen(
     state: BoardState,
     onModeChange: (String) -> Unit,
     onPlayerSideChange: (String) -> Unit,
     onEngineEloChange: (Int) -> Unit,
+    onEloStepHaptic: (View, Boolean) -> Unit,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = CDTheme.colors
+    val view = LocalView.current
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -82,7 +94,7 @@ fun BoardSetupScreen(
                 SectionLabel("Mode")
                 Spacer(Modifier.height(10.dp))
                 SegmentedControl(
-                    options = listOf("vs Stockfish", "2 Players"),
+                    options = listOf("Stockfish", "2 Players"),
                     selectedIndex = if (state.mode == BOARD_MODE_ENGINE) 0 else 1,
                     onSelect = { index ->
                         onModeChange(if (index == 0) BOARD_MODE_ENGINE else BOARD_MODE_HUMAN)
@@ -121,26 +133,56 @@ fun BoardSetupScreen(
                             color = colors.text,
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
-                    BOARD_ELO_LEVELS.chunked(3).forEachIndexed { rowIndex, rowElos ->
-                        if (rowIndex > 0) Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            rowElos.forEach { elo ->
-                                EloPill(
-                                    elo = elo,
-                                    selected = elo == state.engineElo,
-                                    onClick = { onEngineEloChange(elo) },
-                                    modifier = Modifier.weight(1f),
-                                )
+                    Spacer(Modifier.height(4.dp))
+
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val sliderColors = SliderDefaults.colors(
+                        thumbColor = colors.text,
+                        activeTrackColor = colors.text,
+                        activeTickColor = Color.Transparent,
+                        inactiveTrackColor = colors.surfaceMuted,
+                        inactiveTickColor = Color.Transparent,
+                    )
+                    var lastHapticElo by remember { mutableStateOf(state.engineElo) }
+                    Slider(
+                        value = state.engineElo.toFloat(),
+                        onValueChange = { raw ->
+                            val snapped = snapBoardElo(raw.roundToInt())
+                            if (snapped != lastHapticElo) {
+                                lastHapticElo = snapped
+                                onEngineEloChange(snapped)
+                                val atBoundary = snapped == MIN_BOARD_ELO || snapped == MAX_BOARD_ELO
+                                onEloStepHaptic(view, atBoundary)
+                            } else if (snapped != state.engineElo) {
+                                onEngineEloChange(snapped)
                             }
-                            repeat(3 - rowElos.size) {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                        valueRange = MIN_BOARD_ELO.toFloat()..MAX_BOARD_ELO.toFloat(),
+                        steps = (MAX_BOARD_ELO - MIN_BOARD_ELO) / BOARD_ELO_STEP - 1,
+                        colors = sliderColors,
+                        interactionSource = interactionSource,
+                        thumb = {
+                            SliderDefaults.Thumb(
+                                interactionSource = interactionSource,
+                                colors = sliderColors,
+                                enabled = true,
+                                thumbSize = DpSize(32.dp, 32.dp),
+                            )
+                        },
+                        track = { sliderState ->
+                            SliderDefaults.Track(
+                                sliderState = sliderState,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(14.dp),
+                                enabled = true,
+                                colors = sliderColors,
+                            )
+                        },
+                    )
                 } else {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -161,34 +203,5 @@ fun BoardSetupScreen(
                 minHeight = 54.dp,
             )
         }
-    }
-}
-
-@Composable
-private fun EloPill(
-    elo: Int,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = CDTheme.colors
-    val shape = RoundedCornerShape(50)
-    Box(
-        modifier = modifier
-            .height(46.dp)
-            .clip(shape)
-            .background(if (selected) colors.primary else colors.surfaceMuted)
-            .border(1.dp, if (selected) colors.primary else colors.border, shape)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "$elo",
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            color = if (selected) colors.onPrimary else colors.text,
-            maxLines = 1,
-        )
     }
 }

@@ -10,6 +10,7 @@ import java.io.OutputStreamWriter
 import java.util.concurrent.CancellationException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 data class UciEvaluation(
     val cp: Int?,
@@ -44,24 +45,33 @@ class UciEngine(
     var engineName: String? = null
         private set
 
+    /** UCI_Elo bounds advertised by this Stockfish build in its `uci` output. */
+    @Volatile
+    var uciEloMin: Int = MIN_UCI_ELO
+        private set
+
+    @Volatile
+    var uciEloMax: Int = MAX_UCI_ELO
+        private set
+
+    @Volatile
+    private var skillMin: Int = 0
+
+    @Volatile
+    private var skillMax: Int = 20
+
     fun evaluate(
         fen: String,
         depth: Int = DEFAULT_DEPTH,
         eloLimit: Int? = null,
     ): UciEvaluation {
         val active = ensureStarted()
+        val requestedDepth = depth.coerceIn(1, 40)
         try {
             active.drainAvailable()
-            if (eloLimit != null) {
-                active.send("setoption name UCI_LimitStrength value true")
-                active.send("setoption name UCI_Elo value ${eloLimit.coerceIn(MIN_UCI_ELO, MAX_UCI_ELO)}")
-                active.send("setoption name Skill Level value ${skillLevelForElo(eloLimit)}")
-            } else {
-                active.send("setoption name UCI_LimitStrength value false")
-                active.send("setoption name Skill Level value 20")
-            }
+            val effectiveDepth = applyStrength(active, eloLimit, requestedDepth)
             active.send("position fen $fen")
-            active.send("go depth ${depth.coerceIn(1, 40)}")
+            active.send("go depth $effectiveDepth")
             return readSearch(active)
         } catch (e: InterruptedException) {
             abortSearch(active)
@@ -99,9 +109,22 @@ class UciEngine(
             engineName = handshake.firstOrNull { it.startsWith("id name ") }
                 ?.removePrefix("id name ")
                 ?.trim()
+            val options = handshake.mapNotNull(::parseSpinOption)
+            options.firstOrNull { it.name.equals("UCI_Elo", ignoreCase = true) }
+                ?.takeIf { it.min <= it.max }
+                ?.let { option ->
+                    uciEloMin = option.min
+                    uciEloMax = option.max
+                }
+            options.firstOrNull { it.name.equals("Skill Level", ignoreCase = true) }
+                ?.takeIf { it.min <= it.max }
+                ?.let { option ->
+                    skillMin = option.min
+                    skillMax = option.max
+                }
             created.send("setoption name Threads value 1")
             created.send("setoption name Hash value $hashMb")
-            created.send("setoption name Skill Level value 20")
+            created.send("setoption name Skill Level value $skillMax")
             created.send("isready")
             created.readUntil("readyok", START_TIMEOUT_MS)
             created.send("ucinewgame")
@@ -118,6 +141,77 @@ class UciEngine(
             throw EngineException("Stockfish failed to start: ${e.message}", e)
         }
     }
+
+    /**
+     * Applies Stockfish strength settings before a search. At or above the engine's
+     * advertised UCI_Elo minimum we use UCI_LimitStrength + UCI_Elo. Below the minimum
+     * (for example 800 Elo on a modern Stockfish whose UCI_Elo floor is 1320) we use
+     * a low Skill Level plus a capped search depth; those low values are approximate.
+     */
+    private fun applyStrength(active: Session, eloLimit: Int?, requestedDepth: Int): Int {
+        if (eloLimit == null) {
+            active.send("setoption name UCI_LimitStrength value false")
+            active.send("setoption name Skill Level value $skillMax")
+            return requestedDepth
+        }
+        val minimum = uciEloMin
+        return if (eloLimit >= minimum) {
+            active.send("setoption name UCI_LimitStrength value true")
+            active.send("setoption name UCI_Elo value ${eloLimit.coerceIn(minimum, uciEloMax)}")
+            // Reset any low skill setting left over from a below-minimum game.
+            active.send("setoption name Skill Level value $skillMax")
+            requestedDepth
+        } else {
+            active.send("setoption name UCI_LimitStrength value false")
+            active.send("setoption name Skill Level value ${lowSkillLevel(eloLimit, minimum)}")
+            minOf(requestedDepth, lowDepthLimit(eloLimit, minimum))
+        }
+    }
+
+    private fun lowProgress(elo: Int, minimum: Int): Float {
+        val span = (minimum - LOWEST_GAME_ELO).coerceAtLeast(1)
+        return ((elo - LOWEST_GAME_ELO).coerceIn(0, span)).toFloat() / span.toFloat()
+    }
+
+    private fun lowSkillLevel(elo: Int, minimum: Int): Int {
+        val weakTop = minOf(skillMax, skillMin + 4)
+        val skill = skillMin + ((weakTop - skillMin) * lowProgress(elo, minimum)).roundToInt()
+        return skill.coerceIn(skillMin, skillMax)
+    }
+
+    private fun lowDepthLimit(elo: Int, minimum: Int): Int =
+        (1 + (lowProgress(elo, minimum) * 5f).roundToInt()).coerceIn(1, 6)
+
+    private fun parseSpinOption(line: String): SpinOption? {
+        if (!line.startsWith("option ")) return null
+        val parts = line.trim().split(Regex("\\s+"))
+        val nameIndex = parts.indexOf("name")
+        val typeIndex = parts.indexOf("type")
+        if (nameIndex < 0 || typeIndex <= nameIndex) return null
+        if (parts.getOrNull(typeIndex + 1) != "spin") return null
+        val name = parts.subList(nameIndex + 1, typeIndex).joinToString(" ")
+        val values = mutableMapOf<String, Int>()
+        var i = typeIndex + 2
+        while (i + 1 < parts.size) {
+            parts[i + 1].toIntOrNull()?.let { values[parts[i]] = it }
+            i += 2
+        }
+        val minimum = values["min"] ?: return null
+        val maximum = values["max"] ?: return null
+        return SpinOption(
+            name = name,
+            default = values["default"] ?: minimum,
+            min = minimum,
+            max = maximum,
+        )
+    }
+
+    private data class SpinOption(
+        val name: String,
+        val default: Int,
+        val min: Int,
+        val max: Int,
+    )
 
     private fun readSearch(active: Session): UciEvaluation {
         var exactCp: Int? = null
@@ -344,16 +438,8 @@ class UciEngine(
         const val MIN_UCI_ELO = 1320
         const val MAX_UCI_ELO = 3190
 
-        private fun skillLevelForElo(elo: Int): Int = when {
-            elo <= 800 -> 0
-            elo <= 1000 -> 2
-            elo <= 1200 -> 4
-            elo <= 1500 -> 8
-            elo <= 1800 -> 12
-            elo <= 2100 -> 15
-            elo <= 2500 -> 18
-            else -> 20
-        }
+        /** Lowest selectable board strength; values below the engine minimum are approximated. */
+        private const val LOWEST_GAME_ELO = 800
         private const val START_TIMEOUT_MS = 15_000L
         private const val ABORT_TIMEOUT_MS = 2_500L
         private const val EOF = "\u0000EOF"

@@ -190,6 +190,7 @@ fun ChessDiaryAppRoot(
                     onModeChange = viewModel::setBoardMode,
                     onPlayerSideChange = viewModel::setBoardPlayerSide,
                     onEngineEloChange = viewModel::setBoardEngineElo,
+                    onEloStepHaptic = viewModel::onEloSliderHaptic,
                     onPlay = {
                         viewModel.startBoardGame()
                         navController.navigate(GAME_ROUTE) {

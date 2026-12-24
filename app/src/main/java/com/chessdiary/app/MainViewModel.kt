@@ -2,6 +2,7 @@ package com.chessdiary.app
 
 import android.app.Application
 import android.content.Context
+import android.view.View
 import androidx.lifecycle.AndroidViewModel
 import androidx.room.withTransaction
 import androidx.lifecycle.viewModelScope
@@ -49,8 +50,17 @@ import java.util.concurrent.Executors
 
 const val BOARD_MODE_ENGINE = "engine"
 const val BOARD_MODE_HUMAN = "human"
-val BOARD_ELO_LEVELS = listOf(800, 1000, 1200, 1500, 1800, 2100, 2500)
-const val DEFAULT_BOARD_ELO = 1200
+const val MIN_BOARD_ELO = 800
+const val MAX_BOARD_ELO = 2500
+const val BOARD_ELO_STEP = 50
+const val DEFAULT_BOARD_ELO = 1800
+
+fun snapBoardElo(value: Int): Int {
+    val clamped = value.coerceIn(MIN_BOARD_ELO, MAX_BOARD_ELO)
+    val offset = clamped - MIN_BOARD_ELO
+    val snappedOffset = ((offset + BOARD_ELO_STEP / 2) / BOARD_ELO_STEP) * BOARD_ELO_STEP
+    return (MIN_BOARD_ELO + snappedOffset).coerceIn(MIN_BOARD_ELO, MAX_BOARD_ELO)
+}
 
 data class ChessComUiState(
     val username: String = "",
@@ -141,7 +151,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _pgn = MutableStateFlow(PgnUiState())
     val pgn: StateFlow<PgnUiState> = _pgn.asStateFlow()
 
-    private val _board = MutableStateFlow(BoardState())
+    private val _board = MutableStateFlow(
+        BoardState(
+            engineElo = snapBoardElo(prefs.getInt(KEY_BOARD_ENGINE_ELO, DEFAULT_BOARD_ELO))
+        )
+    )
     val board: StateFlow<BoardState> = _board.asStateFlow()
 
     private val _analysisState = MutableStateFlow<AnalysisState>(AnalysisState.Idle)
@@ -363,7 +377,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setBoardEngineElo(elo: Int) {
-        _board.update { it.copy(engineElo = elo.coerceIn(BOARD_ELO_LEVELS.first(), BOARD_ELO_LEVELS.last())) }
+        val snapped = snapBoardElo(elo)
+        if (snapped == _board.value.engineElo) return
+        prefs.edit().putInt(KEY_BOARD_ENGINE_ELO, snapped).apply()
+        _board.update { it.copy(engineElo = snapped) }
+    }
+
+    fun onEloSliderHaptic(view: View, atBoundary: Boolean) {
+        haptics.eloSliderStep(view, atBoundary)
     }
 
     fun startBoardGame() {
@@ -917,6 +938,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val KEY_HAPTICS = "haptics_enabled"
         private const val KEY_SOUND = "sound_enabled"
         private const val KEY_ENGINE_DEPTH = "engine_depth"
+        private const val KEY_BOARD_ENGINE_ELO = "board_engine_elo"
         private const val KEY_CHESS_COM_USER = "chess_com_username"
         private val RESULTS = setOf("1-0", "0-1", "1/2-1/2")
     }
