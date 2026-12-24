@@ -742,7 +742,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _board.value = newState
         if (newState.clock.running) startBoardClockTicker()
         val moverSide = sideToMove(before)
-        val type = moveFeedbackType(
+        val type = MoveFeedback.typeForMove(
             before = before,
             move = move,
             after = nextBoard,
@@ -756,33 +756,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         scheduleLiveEval(newState, knownOutcome = boardOutcome)
         return true
-    }
-
-    private fun moveFeedbackType(
-        before: ChessBoard,
-        move: ChessMove,
-        after: ChessBoard,
-        terminal: Boolean,
-        isSelfMove: Boolean,
-    ): MoveFeedback.MoveType {
-        return when {
-            terminal -> MoveFeedback.MoveType.GameEnd
-            move.promotion != null -> MoveFeedback.MoveType.Promotion
-            isCastle(before, move) -> MoveFeedback.MoveType.Castle
-            after.isInCheck() -> MoveFeedback.MoveType.Check
-            isCapture(before, move) -> MoveFeedback.MoveType.Capture
-            isSelfMove -> MoveFeedback.MoveType.NormalSelf
-            else -> MoveFeedback.MoveType.NormalOpponent
-        }
-    }
-
-    private fun isCapture(before: ChessBoard, move: ChessMove): Boolean {
-        return before.pieceAt(move.to) != '.' || move.isEnPassant
-    }
-
-    private fun isCastle(before: ChessBoard, move: ChessMove): Boolean {
-        return before.pieceAt(move.from).uppercaseChar() == 'K' &&
-            kotlin.math.abs((move.to % 8) - (move.from % 8)) == 2
     }
 
     fun boardUndo() {

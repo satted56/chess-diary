@@ -60,6 +60,7 @@ import com.chessdiary.app.ReviewEvalState
 import com.chessdiary.app.analysis.AnalysisCodec
 import com.chessdiary.app.analysis.AnalysisLogic
 import com.chessdiary.app.analysis.AnalysisResult
+import com.chessdiary.app.analysis.BoardOutcome
 import com.chessdiary.app.analysis.ChessBoard
 import com.chessdiary.app.analysis.MoveAnalysis
 import com.chessdiary.app.analysis.MoveLabel
@@ -290,12 +291,34 @@ private fun ReviewContent(
     val moveRows = remember(result.moves) { buildMoveRows(result.moves) }
     val wide = useWideLayout()
 
+    fun reviewFeedbackType(ply: Int): MoveFeedback.MoveType {
+        val targetMove = result.moves.firstOrNull { it.ply == ply }
+            ?: return MoveFeedback.MoveType.NormalSelf
+        val beforeFrame = result.frames.firstOrNull { it.ply == ply - 1 } ?: return MoveFeedback.MoveType.NormalSelf
+        val afterFrame = result.frames.firstOrNull { it.ply == ply } ?: return MoveFeedback.MoveType.NormalSelf
+        return runCatching {
+            val before = ChessBoard.fromFen(beforeFrame.fen)
+            val after = ChessBoard.fromFen(afterFrame.fen)
+            val boardMove = before.legalMoves().firstOrNull {
+                it.uci().equals(targetMove.uci, ignoreCase = true)
+            } ?: return@runCatching MoveFeedback.MoveType.NormalSelf
+            MoveFeedback.typeForMove(
+                before = before,
+                move = boardMove,
+                after = after,
+                terminal = after.outcome() != BoardOutcome.Ongoing,
+                isSelfMove = targetMove.side == result.perspective,
+            )
+        }.getOrDefault(MoveFeedback.MoveType.NormalSelf)
+    }
+
     fun jumpTo(ply: Int, scrollToTop: Boolean = false) {
         val target = ply.coerceIn(0, maxFrame)
         if (target != frameIndex) {
             moveFeedback.onMoveMade(
                 soundEnabled = soundEnabled,
                 hapticsEnabled = hapticsEnabled,
+                type = if (target == 0) MoveFeedback.MoveType.NormalSelf else reviewFeedbackType(target),
             )
         }
         frameIndex = target

@@ -7,6 +7,9 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import com.chessdiary.app.analysis.ChessBoard
+import com.chessdiary.app.analysis.ChessMove
+import kotlin.math.abs
 
 /**
  * Feedback for moves played on the interactive board: distinct sounds for self /
@@ -105,8 +108,34 @@ class MoveFeedback(context: Context) {
         runCatching { soundPool.release() }
     }
 
-    private companion object {
-        const val MOVE_MS = 10L
+    companion object {
+        /** Chooses the feedback sound/haptic for a played move. */
+        fun typeForMove(
+            before: ChessBoard,
+            move: ChessMove,
+            after: ChessBoard,
+            terminal: Boolean,
+            isSelfMove: Boolean,
+        ): MoveType {
+            return when {
+                terminal -> MoveType.GameEnd
+                move.promotion != null -> MoveType.Promotion
+                isCastle(before, move) -> MoveType.Castle
+                after.isInCheck() -> MoveType.Check
+                isCapture(before, move) -> MoveType.Capture
+                isSelfMove -> MoveType.NormalSelf
+                else -> MoveType.NormalOpponent
+            }
+        }
+
+        private fun isCapture(before: ChessBoard, move: ChessMove): Boolean =
+            before.pieceAt(move.to) != '.' || move.isEnPassant
+
+        private fun isCastle(before: ChessBoard, move: ChessMove): Boolean =
+            before.pieceAt(move.from).uppercaseChar() == 'K' &&
+                abs((move.to % 8) - (move.from % 8)) == 2
+
+        private const val MOVE_MS = 10L
         const val MOVE_AMP = 35
         const val CAPTURE_MS = 20L
         const val CAPTURE_AMP = 80
