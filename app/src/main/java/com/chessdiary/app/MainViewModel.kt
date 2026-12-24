@@ -11,6 +11,7 @@ import com.chessdiary.app.analysis.AnalysisCodec
 import com.chessdiary.app.analysis.AnalysisLogic
 import com.chessdiary.app.analysis.AnalysisRequest
 import com.chessdiary.app.analysis.AnalysisResult
+import com.chessdiary.app.analysis.BoardOutcome
 import com.chessdiary.app.analysis.ChessBoard
 import com.chessdiary.app.analysis.ChessMove
 import com.chessdiary.app.analysis.GameAnalyzer
@@ -717,10 +718,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val baseSans = state.sanMoves.take(state.viewPly)
         val before = state.board
         val nextBoard = before.applyMove(move)
-        val boardTerminal = nextBoard.isCheckmate() ||
-            nextBoard.isStalemate() ||
-            nextBoard.isInsufficientMaterial() ||
-            nextBoard.isFiftyMoveRule()
+        val boardOutcome = nextBoard.outcome()
+        val boardTerminal = boardOutcome != BoardOutcome.Ongoing
         val nextClock = if (state.clock.enabled) {
             stopBoardClockTicker()
             state.clock.afterMove(now, sideToMove(before), gameContinues = !boardTerminal)
@@ -755,7 +754,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             hapticsEnabled = _hapticsEnabled.value,
             type = type,
         )
-        scheduleLiveEval(newState)
+        scheduleLiveEval(newState, knownOutcome = boardOutcome)
         return true
     }
 
@@ -992,13 +991,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun scheduleLiveEval(state: BoardState) {
+    private fun scheduleLiveEval(
+        state: BoardState,
+        knownOutcome: BoardOutcome? = null,
+    ) {
         liveEvalJob?.cancel()
         engineMoveJob?.cancel()
         engineMoveJob = null
         val board = state.board
         val fen = board.toFen()
-        val terminal = AnalysisLogic.terminalWhiteEval(board)
+        val terminal = AnalysisLogic.terminalWhiteEval(board, knownOutcome ?: board.outcome())
         if (terminal != null) {
             _board.update {
                 if (it.board.toFen() == fen) {

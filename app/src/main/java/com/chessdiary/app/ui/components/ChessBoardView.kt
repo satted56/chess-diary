@@ -260,13 +260,13 @@ private fun DrawScope.drawPieceGlyph(
     val fill = if (whitePiece) Color(0xFFFFFFFF) else Color(0xFF0A0A0A)
     val outline = if (whitePiece) Color(0xFF0A0A0A) else Color(0xFFF5F5F0)
     val r = cell * 0.032f
-    for (dx in listOf(-r, 0f, r)) {
-        for (dy in listOf(-r, 0f, r)) {
-            if (dx == 0f && dy == 0f) continue
+    for (ix in -1..1) {
+        for (iy in -1..1) {
+            if (ix == 0 && iy == 0) continue
             drawText(
                 textLayoutResult = layout,
                 color = outline,
-                topLeft = Offset(topLeft.x + dx, topLeft.y + dy),
+                topLeft = Offset(topLeft.x + r * ix, topLeft.y + r * iy),
             )
         }
     }
@@ -333,21 +333,35 @@ fun ChessBoardView(
     val currentFlipped by rememberUpdatedState(flipped)
     val currentFrameless by rememberUpdatedState(frameless)
 
-    // Check pulse animation (runs every frame so the value stays defined).
-    val inCheck = board.isInCheck()
-    val checkPulse by animateFloatAsState(
+    // Check pulse animation. The value is read in the draw phase so pulse frames
+    // trigger a redraw without recomposing the board.
+    val inCheck = remember(board) { board.isInCheck() }
+    val checkPulseState = animateFloatAsState(
         targetValue = if (inCheck && !reduceMotion) 1f else 0f,
         animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
         label = "checkPulse",
     )
 
+    val lastFrom = remember(lastMoveUci) {
+        lastMoveUci?.take(2)?.lowercase()?.let(::parseSquare)
+    }
+    val lastTo = remember(lastMoveUci) {
+        lastMoveUci?.drop(2)?.take(2)?.let(::parseSquare)
+    }
+    val arrowFrom = remember(bestMoveUci) {
+        bestMoveUci?.take(2)?.lowercase()?.let(::parseSquare)
+    }
+    val arrowTo = remember(bestMoveUci) {
+        bestMoveUci?.drop(2)?.take(2)?.let(::parseSquare)
+    }
+
     // Slide the piece from its source square to its destination whenever the
     // displayed last move changes (interactive play and review navigation).
     val moveAnim = remember { Animatable(1f) }
     LaunchedEffect(lastMoveUci, reduceMotion) {
-        val from = lastMoveUci?.take(2)?.lowercase()?.let(::parseSquare)
-        val to = lastMoveUci?.drop(2)?.take(2)?.let(::parseSquare)
-        if (!reduceMotion && from != null && to != null && from != to && lastMoveUci.length >= 4) {
+        if (!reduceMotion && lastFrom != null && lastTo != null && lastFrom != lastTo &&
+            (lastMoveUci?.length ?: 0) >= 4
+        ) {
             moveAnim.snapTo(0f)
             moveAnim.animateTo(
                 targetValue = 1f,
@@ -371,12 +385,10 @@ fun ChessBoardView(
             shakeAnim.snapTo(0f)
         }
     }
-    val shakeProgress = shakeAnim.value
 
-    // Drag state: a piece under the finger.
+    // Drag state: a piece under the finger. Read only inside draw/callbacks so
+    // moving the finger redraws the canvas without recomposing the board.
     val dragState = remember { mutableStateOf<DragState?>(null) }
-    val drag: DragState? by dragState
-    val currentDrag by rememberUpdatedState(drag)
 
     val containerModifier = if (frameless) {
         modifier
@@ -480,6 +492,8 @@ fun ChessBoardView(
             val gridX = originX + margin
             val gridY = originY + margin
             val gridSize = cell * 8f
+            val shakeProgress = shakeAnim.value
+            val checkPulse = checkPulseState.value
 
             val shakeOff: Offset = if (shakeSquare != null && shakeProgress > 0f && !reduceMotion) {
                 val amount = cell * SHAKE_CELL_FRACTION
@@ -598,19 +612,27 @@ fun ChessBoardView(
             }
 
             // Last move highlight, tinted by the move classification when known.
-            val lastFrom = lastMoveUci?.take(2)?.let(::parseSquare)
-            val lastTo = lastMoveUci?.drop(2)?.take(2)?.let(::parseSquare)
             val highlightColor = if (lastMoveLabel != null) {
                 colors.labelHighlight(lastMoveLabel).copy(alpha = 0.62f)
             } else {
                 colors.boardHighlight
             }
-            for (square in listOfNotNull(lastFrom, lastTo)) {
+            if (lastFrom != null) {
                 drawRect(
                     color = highlightColor,
                     topLeft = Offset(
-                        gridX + viewCol(square, flipped) * cell,
-                        gridY + viewRow(square, flipped) * cell,
+                        gridX + viewCol(lastFrom, flipped) * cell,
+                        gridY + viewRow(lastFrom, flipped) * cell,
+                    ),
+                    size = Size(cell, cell),
+                )
+            }
+            if (lastTo != null && lastTo != lastFrom) {
+                drawRect(
+                    color = highlightColor,
+                    topLeft = Offset(
+                        gridX + viewCol(lastTo, flipped) * cell,
+                        gridY + viewRow(lastTo, flipped) * cell,
                     ),
                     size = Size(cell, cell),
                 )
@@ -695,10 +717,9 @@ fun ChessBoardView(
                     }
                 }
             }
-            val hiddenSquares = if (animating) setOfNotNull(lastTo, castleRookTo) else emptySet()
-            val currentDragValue = currentDrag
+            val currentDragValue = dragState.value
             for (square in 0 until 64) {
-                if (square in hiddenSquares) continue
+                if (animating && (square == lastTo || square == castleRookTo)) continue
                 val piece = board.pieceAt(square)
                 if (piece == '.') continue
                 // Skip the dragged piece: it is drawn under the finger instead.
@@ -818,8 +839,6 @@ fun ChessBoardView(
             }
 
             // Best-move arrow: chunky translucent cyan arrow like chess.com.
-            val arrowFrom = bestMoveUci?.take(2)?.lowercase()?.let(::parseSquare)
-            val arrowTo = bestMoveUci?.drop(2)?.take(2)?.let(::parseSquare)
             if (arrowFrom != null && arrowTo != null && arrowFrom != arrowTo) {
                 val start = Offset(
                     gridX + (viewCol(arrowFrom, flipped) + 0.5f) * cell,

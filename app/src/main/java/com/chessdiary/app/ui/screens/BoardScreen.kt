@@ -58,6 +58,7 @@ import com.chessdiary.app.BOARD_MODE_ENGINE
 import com.chessdiary.app.BoardState
 import com.chessdiary.app.formatClockTime
 import com.chessdiary.app.isLowClockTime
+import com.chessdiary.app.analysis.BoardOutcome
 import com.chessdiary.app.analysis.SIDE_BLACK
 import com.chessdiary.app.analysis.SIDE_WHITE
 import com.chessdiary.app.ui.components.ChessBoardView
@@ -97,7 +98,8 @@ fun BoardScreen(
 
     val colors = CDTheme.colors
     val board = state.board
-    val fen = board.toFen()
+    val fen = remember(board) { board.toFen() }
+    val boardOutcome = remember(board) { board.outcome() }
     val sideToMove = if (board.sideToMove == 'w') SIDE_WHITE else SIDE_BLACK
     val humanTurn = state.mode != BOARD_MODE_ENGINE || sideToMove == state.playerSide
     val live = state.liveEval?.takeIf { it.fen == fen }
@@ -127,18 +129,18 @@ fun BoardScreen(
         }
     }
 
-    val boardTerminal = board.isCheckmate() ||
-        board.isStalemate() ||
-        board.isInsufficientMaterial() ||
-        board.isFiftyMoveRule()
+    val boardTerminal = boardOutcome != BoardOutcome.Ongoing
     val terminal = boardTerminal || (clockEnabled && clock.finished)
-    val resultText = when {
-        clockEnabled && clock.finished && clock.outcome != null -> clock.outcome
-        board.isCheckmate() -> "Checkmate · ${if (board.sideToMove == 'w') "Black" else "White"} wins"
-        board.isStalemate() -> "Draw · stalemate"
-        board.isInsufficientMaterial() -> "Draw · insufficient material"
-        board.isFiftyMoveRule() -> "Draw · fifty-move rule"
-        else -> ""
+    val resultText = remember(boardOutcome, board.sideToMove, clockEnabled, clock.finished, clock.outcome) {
+        when {
+            clockEnabled && clock.finished && clock.outcome != null -> clock.outcome
+            boardOutcome == BoardOutcome.Checkmate ->
+                "Checkmate · ${if (board.sideToMove == 'w') "Black" else "White"} wins"
+            boardOutcome == BoardOutcome.Stalemate -> "Draw · stalemate"
+            boardOutcome == BoardOutcome.InsufficientMaterial -> "Draw · insufficient material"
+            boardOutcome == BoardOutcome.FiftyMoveDraw -> "Draw · fifty-move rule"
+            else -> ""
+        }
     }
 
     // In Stockfish games the opponent label stays "Stockfish" (or the selected side

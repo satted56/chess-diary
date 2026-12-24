@@ -1,5 +1,14 @@
 package com.chessdiary.app.analysis
 
+/** Terminal classification of a position. */
+enum class BoardOutcome {
+    Ongoing,
+    Checkmate,
+    Stalemate,
+    InsufficientMaterial,
+    FiftyMoveDraw,
+}
+
 data class ChessMove(
     val from: Int,
     val to: Int,
@@ -101,6 +110,20 @@ class ChessBoard private constructor(
     fun isCheckmate(): Boolean = isInCheck() && legalMoves().isEmpty()
 
     fun isStalemate(): Boolean = !isInCheck() && legalMoves().isEmpty()
+
+    /**
+     * Classifies the position while generating legal moves only once. Used on the
+     * hot move path so checkmate/stalemate probes do not repeat move generation.
+     */
+    fun outcome(): BoardOutcome {
+        val noLegalMoves = legalMoves().isEmpty()
+        if (noLegalMoves) {
+            return if (isInCheck()) BoardOutcome.Checkmate else BoardOutcome.Stalemate
+        }
+        if (isInsufficientMaterial()) return BoardOutcome.InsufficientMaterial
+        if (halfmoveClock >= 100) return BoardOutcome.FiftyMoveDraw
+        return BoardOutcome.Ongoing
+    }
 
     fun isFiftyMoveRule(): Boolean = halfmoveClock >= 100 && !isCheckmate()
 

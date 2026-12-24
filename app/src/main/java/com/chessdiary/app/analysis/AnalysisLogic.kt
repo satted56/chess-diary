@@ -95,7 +95,8 @@ object AnalysisLogic {
         val movedPiece = before.pieceAt(move.from)
         if (movedPiece.uppercaseChar() == 'K') return false
         val after = before.applyMove(move)
-        if (after.isCheckmate() || after.isStalemate()) return false
+        val outcome = after.outcome()
+        if (outcome == BoardOutcome.Checkmate || outcome == BoardOutcome.Stalemate) return false
         val capturedValue = pieceValue(before.pieceAt(move.to)).let { if (it >= 100) 0 else it }
         val movedValue = pieceValue(after.pieceAt(move.to))
         if (movedValue < 3) return false
@@ -137,20 +138,25 @@ object AnalysisLogic {
     }
 
     /** Returns a terminal evaluation for finished positions, or null when Stockfish should search. */
-    fun terminalWhiteEval(board: ChessBoard): WhiteEval? {
-        if (board.isCheckmate()) {
-            val whiteWins = board.sideToMove == 'b'
-            return WhiteEval(
-                cp = if (whiteWins) MATE_CP else -MATE_CP,
-                mate = null,
-                bestMoveUci = null,
-                depth = 0,
-            )
+    fun terminalWhiteEval(
+        board: ChessBoard,
+        outcome: BoardOutcome = board.outcome(),
+    ): WhiteEval? {
+        return when (outcome) {
+            BoardOutcome.Checkmate -> {
+                val whiteWins = board.sideToMove == 'b'
+                WhiteEval(
+                    cp = if (whiteWins) MATE_CP else -MATE_CP,
+                    mate = null,
+                    bestMoveUci = null,
+                    depth = 0,
+                )
+            }
+            BoardOutcome.Stalemate,
+            BoardOutcome.InsufficientMaterial,
+            BoardOutcome.FiftyMoveDraw -> WhiteEval(cp = 0, mate = null, bestMoveUci = null, depth = 0)
+            BoardOutcome.Ongoing -> null
         }
-        if (board.isStalemate() || board.isInsufficientMaterial() || board.isFiftyMoveRule()) {
-            return WhiteEval(cp = 0, mate = null, bestMoveUci = null, depth = 0)
-        }
-        return null
     }
 
     fun assessMove(
