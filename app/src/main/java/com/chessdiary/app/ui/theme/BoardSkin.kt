@@ -19,6 +19,7 @@ data class BoardSkin(
     val assetPath: String?,
     val light: Color,
     val dark: Color,
+    val piecesAssetPath: String? = null,
 )
 
 object BoardSkins {
@@ -36,6 +37,7 @@ object BoardSkins {
         assetPath = "boards/paper.webp",
         light = Color(0xFFF3E6CA),
         dark = Color(0xFF2B2C25),
+        piecesAssetPath = "boards/pieces_paper.webp",
     )
 
     val antique = BoardSkin(
@@ -44,6 +46,7 @@ object BoardSkins {
         assetPath = "boards/antique.webp",
         light = Color(0xFFE6D6B7),
         dark = Color(0xFF201D13),
+        piecesAssetPath = "boards/pieces_antique.webp",
     )
 
     val sage = BoardSkin(
@@ -52,6 +55,7 @@ object BoardSkins {
         assetPath = "boards/sage.webp",
         light = Color(0xFFDEE7CB),
         dark = Color(0xFF92A298),
+        piecesAssetPath = "boards/pieces_sage.webp",
     )
 
     val forest = BoardSkin(
@@ -60,6 +64,7 @@ object BoardSkins {
         assetPath = "boards/forest.webp",
         light = Color(0xFFEEEED3),
         dark = Color(0xFF769556),
+        piecesAssetPath = "boards/pieces_forest.webp",
     )
 
     val ocean = BoardSkin(
@@ -68,6 +73,7 @@ object BoardSkins {
         assetPath = "boards/ocean.webp",
         light = Color(0xFFFBF1E9),
         dark = Color(0xFF468CA7),
+        piecesAssetPath = "boards/pieces_ocean.webp",
     )
 
     val all: List<BoardSkin> = listOf(classic, paper, antique, sage, forest, ocean)
@@ -77,21 +83,20 @@ object BoardSkins {
 
 val LocalBoardSkin = staticCompositionLocalOf { BoardSkins.classic }
 
-private val boardBitmapCache = mutableMapOf<String, ImageBitmap>()
+private val assetBitmapCache = mutableMapOf<String, ImageBitmap>()
 
 @Composable
-fun rememberBoardSkinBitmap(skin: BoardSkin): ImageBitmap? {
+private fun rememberAssetBitmap(path: String?): ImageBitmap? {
     val context = LocalContext.current
-    val path = skin.assetPath
     val state = produceState<ImageBitmap?>(
-        initialValue = path?.let { boardBitmapCache[it] },
+        initialValue = path?.let { assetBitmapCache[it] },
         key1 = path,
     ) {
         if (path == null) {
             value = null
             return@produceState
         }
-        val cached = boardBitmapCache[path]
+        val cached = assetBitmapCache[path]
         if (cached != null) {
             value = cached
             return@produceState
@@ -101,8 +106,15 @@ fun rememberBoardSkinBitmap(skin: BoardSkin): ImageBitmap? {
                 context.assets.open(path).use { stream ->
                     BitmapFactory.decodeStream(stream)?.asImageBitmap()
                 }
-            }.getOrNull()?.also { boardBitmapCache[path] = it }
+            }.getOrNull()?.also { assetBitmapCache[path] = it }
         }
     }
     return state.value
 }
+
+@Composable
+fun rememberBoardSkinBitmap(skin: BoardSkin): ImageBitmap? = rememberAssetBitmap(skin.assetPath)
+
+/** 6x2 sprite sheet (P,N,B,R,Q,K top to bottom, white then black rows). */
+@Composable
+fun rememberBoardSkinPieces(skin: BoardSkin): ImageBitmap? = rememberAssetBitmap(skin.piecesAssetPath)

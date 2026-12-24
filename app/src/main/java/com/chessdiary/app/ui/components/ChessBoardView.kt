@@ -29,8 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -57,6 +58,7 @@ import com.chessdiary.app.ui.theme.BoardSkin
 import com.chessdiary.app.ui.theme.CDTheme
 import com.chessdiary.app.ui.theme.LocalBoardSkin
 import com.chessdiary.app.ui.theme.rememberBoardSkinBitmap
+import com.chessdiary.app.ui.theme.rememberBoardSkinPieces
 import com.chessdiary.app.ui.theme.ChessDiaryColors
 import kotlin.math.abs
 import kotlin.math.floor
@@ -113,13 +115,49 @@ private fun knightElbow(from: Offset, to: Offset, fromSquare: Int, toSquare: Int
     return if (rankDiff == 2) Offset(from.x, to.y) else Offset(to.x, from.y)
 }
 
+private fun DrawScope.drawPieceSprite(
+    sheet: ImageBitmap,
+    piece: Char,
+    center: Offset,
+    cell: Float,
+) {
+    val col = when (piece.uppercaseChar()) {
+        'P' -> 0
+        'N' -> 1
+        'B' -> 2
+        'R' -> 3
+        'Q' -> 4
+        else -> 5
+    }
+    val row = if (piece.isUpperCase()) 0 else 1
+    val tileW = sheet.width / 6
+    val tileH = sheet.height / 2
+    val dstSize = cell.roundToInt().coerceAtLeast(1)
+    drawImage(
+        image = sheet,
+        srcOffset = IntOffset(col * tileW, row * tileH),
+        srcSize = IntSize(tileW, tileH),
+        dstOffset = IntOffset(
+            (center.x - cell / 2f).roundToInt(),
+            (center.y - cell / 2f).roundToInt(),
+        ),
+        dstSize = IntSize(dstSize, dstSize),
+        filterQuality = FilterQuality.Medium,
+    )
+}
+
 private fun DrawScope.drawPieceGlyph(
     piece: Char,
     center: Offset,
     cell: Float,
     textMeasurer: TextMeasurer,
     style: TextStyle,
+    piecesSheet: ImageBitmap? = null,
 ) {
+    if (piecesSheet != null) {
+        drawPieceSprite(piecesSheet, piece, center, cell)
+        return
+    }
     val glyph = when (piece.uppercaseChar()) {
         'K' -> "♚"
         'Q' -> "♛"
@@ -168,6 +206,7 @@ fun ChessBoardView(
     val colors = CDTheme.colors
     val resolvedSkin = skin ?: LocalBoardSkin.current
     val boardBitmap = rememberBoardSkinBitmap(resolvedSkin)
+    val piecesBitmap = rememberBoardSkinPieces(resolvedSkin)
     val textMeasurer = rememberTextMeasurer()
     val currentTap by rememberUpdatedState(onSquareTap)
     val shape = RoundedCornerShape(6.dp)
@@ -443,6 +482,7 @@ fun ChessBoardView(
                     cell = cell,
                     textMeasurer = textMeasurer,
                     style = pieceStyle,
+                    piecesSheet = piecesBitmap,
                 )
             }
 
@@ -482,7 +522,7 @@ fun ChessBoardView(
                         radius = cell * 0.30f,
                         center = Offset(center.x + cell * 0.02f, center.y + cell * 0.07f),
                     )
-                    drawPieceGlyph(movedPiece, center, cell, textMeasurer, pieceStyle)
+                    drawPieceGlyph(movedPiece, center, cell, textMeasurer, pieceStyle, piecesBitmap)
                 }
                 val rookFrom = castleRookFrom
                 val rookTo = castleRookTo
@@ -495,7 +535,7 @@ fun ChessBoardView(
                             from.x + (to.x - from.x) * animProgress,
                             from.y + (to.y - from.y) * animProgress,
                         )
-                        drawPieceGlyph(rook, center, cell, textMeasurer, pieceStyle)
+                        drawPieceGlyph(rook, center, cell, textMeasurer, pieceStyle, piecesBitmap)
                     }
                 }
             }
