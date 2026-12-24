@@ -16,6 +16,7 @@ import com.chessdiary.app.analysis.PgnBuilder
 import com.chessdiary.app.analysis.PgnParser
 import com.chessdiary.app.analysis.SIDE_BLACK
 import com.chessdiary.app.analysis.SIDE_WHITE
+import com.chessdiary.app.analysis.WhiteEval
 import com.chessdiary.app.analysis.parseSquare
 import com.chessdiary.app.data.ChessComClient
 import com.chessdiary.app.data.FetchedGame
@@ -78,6 +79,13 @@ data class BoardEval(
     val bestMoveUci: String?,
     val depth: Int,
     val terminal: Boolean = false,
+)
+
+/** Live review evaluation shared by the eval bar, eval label and win-chance label. */
+data class ReviewEvalState(
+    val fen: String? = null,
+    val eval: WhiteEval? = null,
+    val loading: Boolean = false,
 )
 
 data class BoardState(
@@ -161,6 +169,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var analysisJob: Job? = null
     private var liveEvalJob: Job? = null
     private var engineMoveJob: Job? = null
+    private var reviewEvalJob: Job? = null
+    private val reviewEvalCache = mutableMapOf<String, WhiteEval>()
+
+    private val _reviewEval = MutableStateFlow(ReviewEvalState())
+    val reviewEval: StateFlow<ReviewEvalState> = _reviewEval.asStateFlow()
 
     // ---------------------------------------------------------------- theme
 
@@ -681,6 +694,77 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // --------------------------------------------------------- game review
+
+    fun requestReviewEval(fen: String) {
+        val cached = reviewEvalCache[fen]
+        if (cached != null) {
+            reviewEvalJob?.cancel()
+            reviewEvalJob = null
+            _reviewEval.update { current ->
+                current.copy(fen = fen, eval = cached, loading = false)
+            }
+            return
+        }
+
+        val board = runCatching { ChessBoard.fromFen(fen) }.getOrNull()
+        if (board == null) {
+            reviewEvalJob?.cancel()
+            reviewEvalJob = null
+            _reviewEval.update { current ->
+                current.copy(fen = fen, loading = false)
+            }
+            return
+        }
+
+        val terminal = AnalysisLogic.terminalWhiteEval(board)
+        if (terminal != null) {
+            reviewEvalCache[fen] = terminal
+            reviewEvalJob?.cancel()
+            reviewEvalJob = null
+            _reviewEval.update { current ->
+                current.copy(fen = fen, eval = terminal, loading = false)
+            }
+            return
+        }
+
+        val current = _reviewEval.value
+        if (current.fen == fen && current.loading) return
+
+        reviewEvalJob?.cancel()
+        // Keep the previous value visible while the new position is loading.
+        _reviewEval.update { state -> state.copy(fen = fen, loading = true) }
+        reviewEvalJob = viewModelScope.launch {
+            try {
+                val evaluation = onEngine { engine.evaluate(fen, _engineDepth.value) }
+                val white = AnalysisLogic.whiteEvalFromUci(
+                    evaluation,
+                    whiteToMove = board.sideToMove == 'w',
+                )
+                reviewEvalCache[fen] = white
+                _reviewEval.update { state ->
+                    if (state.fen == fen) {
+                        state.copy(eval = white, loading = false)
+                    } else {
+                        state
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _reviewEval.update { state ->
+                    if (state.fen == fen) state.copy(loading = false) else state
+                }
+            }
+        }
+    }
+
+    fun stopReviewEval() {
+        reviewEvalJob?.cancel()
+        reviewEvalJob = null
+        _reviewEval.update { it.copy(loading = false) }
+    }
+
     // ------------------------------------------------------------ analysis
 
     private fun startAnalysis(request: AnalysisRequest) {
@@ -800,6 +884,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         analysisJob?.cancel()
         liveEvalJob?.cancel()
         engineMoveJob?.cancel()
+        reviewEvalJob?.cancel()
         moveFeedback.release()
         haptics.release()
         engine.close()

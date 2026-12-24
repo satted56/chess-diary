@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chessdiary.app.MoveFeedback
+import com.chessdiary.app.ReviewEvalState
 import com.chessdiary.app.analysis.AnalysisCodec
 import com.chessdiary.app.analysis.AnalysisLogic
 import com.chessdiary.app.analysis.AnalysisResult
@@ -91,10 +92,16 @@ fun ReviewScreen(
     game: SavedGameEntity?,
     soundEnabled: Boolean,
     hapticsEnabled: Boolean,
+    reviewEval: ReviewEvalState,
+    onRequestReviewEval: (String) -> Unit,
+    onStopReviewEval: () -> Unit,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    DisposableEffect(Unit) {
+        onDispose { onStopReviewEval() }
+    }
     var timedOut by remember { mutableStateOf(false) }
     LaunchedEffect(game) {
         if (game == null) {
@@ -152,6 +159,8 @@ fun ReviewScreen(
                 result = decoded,
                 soundEnabled = soundEnabled,
                 hapticsEnabled = hapticsEnabled,
+                reviewEval = reviewEval,
+                onRequestReviewEval = onRequestReviewEval,
             )
         }
     }
@@ -227,6 +236,8 @@ private fun ReviewContent(
     result: AnalysisResult,
     soundEnabled: Boolean,
     hapticsEnabled: Boolean,
+    reviewEval: ReviewEvalState,
+    onRequestReviewEval: (String) -> Unit,
 ) {
     val colors = CDTheme.colors
     val scope = rememberCoroutineScope()
@@ -259,6 +270,7 @@ private fun ReviewContent(
     val maxFrame = result.frames.lastIndex
     val safeIndex = frameIndex.coerceIn(0, maxFrame)
     val frame = result.frames[safeIndex]
+    LaunchedEffect(frame.fen) { onRequestReviewEval(frame.fen) }
     val board = remember(frame.fen) {
         runCatching { ChessBoard.fromFen(frame.fen) }.getOrElse { ChessBoard.fromFen(ChessBoard.START_FEN) }
     }
@@ -329,6 +341,12 @@ private fun ReviewContent(
 
     @Composable
     fun BoardSection() {
+        // One shared Stockfish evaluation drives the bar, eval text and win chance.
+        val sharedEval = reviewEval.eval
+        val whiteWinPercent = sharedEval?.winPct() ?: 50.0
+        val evalText = sharedEval?.evalText() ?: "—"
+        val topSide = if (flipped) "White" else "Black"
+        val bottomSide = if (flipped) "Black" else "White"
         Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.TopCenter,
@@ -343,13 +361,13 @@ private fun ReviewContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (flipped) "Black" else "White",
+                    text = topSide,
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.muted,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "Eval ${frame.evalText}",
+                    text = "Eval $evalText",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.muted,
                 )
@@ -358,7 +376,7 @@ private fun ReviewContent(
             BoardWithEvalBar(
                 board = board,
                 flipped = flipped,
-                winWhite = frame.winWhite,
+                whiteWinPercent = whiteWinPercent,
                 lastMoveUci = frame.lastMoveUci,
                 lastMoveLabel = move?.label,
                 bestMoveUci = frame.bestMoveUci,
@@ -370,13 +388,13 @@ private fun ReviewContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (flipped) "White" else "Black",
+                    text = bottomSide,
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.muted,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "White win chance ${"%.0f".format(frame.winWhite)}%",
+                    text = "White win chance ${"%.0f".format(whiteWinPercent)}%",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.muted,
                 )

@@ -597,16 +597,16 @@ fun ChessBoardView(
 
 @Composable
 fun EvalBar(
-    winWhite: Double,
+    whiteWinPercent: Double,
     flipped: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = CDTheme.colors
     val shape = RoundedCornerShape(50)
-    val target = winWhite.coerceIn(0.0, 1.0).toFloat()
+    val target = (whiteWinPercent.coerceIn(0.0, 100.0) / 100.0).toFloat()
     val fraction by animateFloatAsState(
         targetValue = target,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
         label = "evalBarFraction",
     )
     val whitePct = (target * 100f).roundToInt()
@@ -614,12 +614,13 @@ fun EvalBar(
         modifier = modifier
             .clip(shape)
             .background(colors.evalBarDark)
-            .border(1.dp, colors.border, shape)
             .semantics {
                 contentDescription = "Evaluation bar"
                 stateDescription = "White $whitePct percent, Black ${100 - whitePct} percent"
             }
     ) {
+        // White grows from White's side of the board; the remaining dark grey
+        // segment is Black's share from Black's side.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -627,24 +628,14 @@ fun EvalBar(
                 .align(if (flipped) Alignment.TopCenter else Alignment.BottomCenter)
                 .background(colors.evalBarLight)
         )
-        // Halfway marker so the bar is easy to read at a glance.
+        // Thin halfway reference line at 50%.
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(colors.muted.copy(alpha = 0.45f))
+                .background(colors.muted.copy(alpha = 0.65f))
         )
-        // Moving boundary line between the white and black portions.
-        Canvas(Modifier.fillMaxSize()) {
-            val y = if (flipped) size.height * fraction else size.height * (1f - fraction)
-            drawLine(
-                color = colors.text.copy(alpha = 0.9f),
-                start = Offset(0f, y),
-                end = Offset(size.width, y),
-                strokeWidth = 2.dp.toPx(),
-            )
-        }
     }
 }
 
@@ -652,7 +643,7 @@ fun EvalBar(
 fun BoardWithEvalBar(
     board: ChessBoard,
     flipped: Boolean,
-    winWhite: Double,
+    whiteWinPercent: Double,
     modifier: Modifier = Modifier,
     selected: Int? = null,
     legalTargets: List<ChessMove> = emptyList(),
@@ -669,7 +660,7 @@ fun BoardWithEvalBar(
         val boardSize = maxWidth - barWidth - gap
         Row(modifier = Modifier.size(width = maxWidth, height = boardSize)) {
             EvalBar(
-                winWhite = winWhite,
+                whiteWinPercent = whiteWinPercent,
                 flipped = flipped,
                 modifier = Modifier
                     .width(barWidth)

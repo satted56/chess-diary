@@ -12,12 +12,21 @@ data class WhiteEval(
     val depth: Int,
 ) {
     fun winPct(): Double {
-        val effectiveCp = cp ?: when {
-            mate != null && mate > 0 -> AnalysisLogic.MATE_CP
-            mate != null && mate < 0 -> -AnalysisLogic.MATE_CP
-            else -> 0
+        if (mate != null) {
+            return when {
+                mate > 0 -> 100.0
+                mate < 0 -> 0.0
+                else -> 50.0
+            }
         }
-        return AnalysisLogic.winPctWhite(effectiveCp)
+        val effectiveCp = cp ?: 0
+        return if (effectiveCp >= AnalysisLogic.MATE_CP) {
+            100.0
+        } else if (effectiveCp <= -AnalysisLogic.MATE_CP) {
+            0.0
+        } else {
+            AnalysisLogic.winPctWhite(effectiveCp)
+        }
     }
 
     fun evalText(): String = when {

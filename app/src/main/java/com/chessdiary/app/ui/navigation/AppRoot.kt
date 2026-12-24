@@ -73,6 +73,7 @@ fun ChessDiaryAppRoot(
     val engineDepth by viewModel.engineDepth.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val savedGames by viewModel.savedGames.collectAsStateWithLifecycle()
+    val reviewEval by viewModel.reviewEval.collectAsStateWithLifecycle()
     var showSettings by rememberSaveable { mutableStateOf(false) }
 
     // Keep haptics silent while the app is in the background.
@@ -231,6 +232,9 @@ fun ChessDiaryAppRoot(
                     game = game,
                     soundEnabled = soundEnabled,
                     hapticsEnabled = hapticsEnabled,
+                    reviewEval = reviewEval,
+                    onRequestReviewEval = viewModel::requestReviewEval,
+                    onStopReviewEval = viewModel::stopReviewEval,
                     onBack = { navController.popBackStack() },
                     onOpenSettings = { showSettings = true },
                 )

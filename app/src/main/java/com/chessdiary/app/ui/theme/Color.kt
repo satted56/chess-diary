@@ -34,7 +34,7 @@ val BoardSelected = Color(0xCCF0B93B)
 val BoardCheck = Color(0xE6FA412D)
 val BoardArrow = Color(0xFF51B7D3)
 val EvalBarLight = Color(0xFFF7F7F3)
-val EvalBarDark = Color(0xFF1B1B19)
+val EvalBarDark = Color(0xFF44443F)
 
 // Semantic move-label colors (chess.com-style palette).
 val LabelBrilliant = Color(0xFF0E959D)

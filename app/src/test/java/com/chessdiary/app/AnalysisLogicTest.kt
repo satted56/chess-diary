@@ -29,6 +29,46 @@ class AnalysisLogicTest {
     }
 
     @Test
+    fun reviewWinProbabilityUsesRequiredScaleAndMateBounds() {
+        assertEquals(50.0, WhiteEval(cp = 0, mate = null, bestMoveUci = null, depth = 12).winPct(), 1e-9)
+        assertEquals(51.75, WhiteEval(cp = 19, mate = null, bestMoveUci = null, depth = 12).winPct(), 0.01)
+        assertEquals(24.89, WhiteEval(cp = -300, mate = null, bestMoveUci = null, depth = 12).winPct(), 0.01)
+
+        val blackMate = WhiteEval(cp = null, mate = -3, bestMoveUci = null, depth = 12)
+        val whiteMate = WhiteEval(cp = null, mate = 3, bestMoveUci = null, depth = 12)
+        assertEquals(0.0, blackMate.winPct(), 1e-9)
+        assertEquals(100.0, whiteMate.winPct(), 1e-9)
+    }
+
+    @Test
+    fun blackToMoveUciScoreIsNegatedForWhiteView() {
+        val eval = AnalysisLogic.whiteEvalFromUci(
+            UciEvaluation(cp = 150, mate = null, bestMoveUci = "e7e5", pv = emptyList(), depth = 12),
+            whiteToMove = false,
+        )
+        assertEquals(-150, eval.cp)
+        assertTrue(eval.winPct() < 50.0)
+        assertEquals(AnalysisLogic.winPctWhite(-150), eval.winPct(), 1e-9)
+
+        val blackMates = AnalysisLogic.whiteEvalFromUci(
+            UciEvaluation(cp = null, mate = 2, bestMoveUci = "d8h4", pv = emptyList(), depth = 12),
+            whiteToMove = false,
+        )
+        assertEquals(0.0, blackMates.winPct(), 1e-9)
+    }
+
+    @Test
+    fun terminalCheckmatesReturnWhiteWinOrLossProbability() {
+        val blackCheckmated = ChessBoard.fromFen("7k/6Q1/5K2/8/8/8/8/8 b - - 0 1")
+        assertTrue(blackCheckmated.isCheckmate())
+        assertEquals(100.0, AnalysisLogic.terminalWhiteEval(blackCheckmated)!!.winPct(), 1e-9)
+
+        val whiteCheckmated = ChessBoard.fromFen("8/8/8/8/8/5k2/6q1/7K w - - 0 1")
+        assertTrue(whiteCheckmated.isCheckmate())
+        assertEquals(0.0, AnalysisLogic.terminalWhiteEval(whiteCheckmated)!!.winPct(), 1e-9)
+    }
+
+    @Test
     fun accuracyCurveAndLabelsMatchWebThresholds() {
         assertEquals(100.0, AnalysisLogic.accuracyForDrop(0.0), 0.001)
         assertEquals(0.0, AnalysisLogic.accuracyForDrop(200.0), 1e-6)
