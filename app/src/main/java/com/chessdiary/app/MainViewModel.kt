@@ -657,6 +657,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun boardDragMove(from: Int, to: Int): Boolean {
         val state = _board.value
         val move = state.targets.firstOrNull { it.from == from && it.to == to } ?: return false
+        if (move.promotion != null) {
+            _board.update {
+                it.copy(
+                    promotion = PromotionPrompt(
+                        from,
+                        to,
+                        state.targets.filter { m -> m.from == from && m.to == to && m.promotion != null },
+                    ),
+                    error = null,
+                )
+            }
+            return true
+        }
         playBoardMove(move)
         return true
     }

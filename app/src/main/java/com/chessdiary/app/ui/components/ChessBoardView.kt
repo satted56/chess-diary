@@ -60,9 +60,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.pointer.pointerInput
-import kotlinx.coroutines.launch
 import com.chessdiary.app.analysis.ChessBoard
 import com.chessdiary.app.analysis.ChessMove
 import com.chessdiary.app.analysis.MoveLabel
@@ -297,7 +295,6 @@ fun ChessBoardView(
     val piecesBitmap = rememberBoardSkinPieces(resolvedSkin)
     val textMeasurer = rememberTextMeasurer()
     val shape = RoundedCornerShape(6.dp)
-    val scope = rememberCoroutineScope()
     val boardSizeState = remember { mutableStateOf<IntSize>(IntSize.Zero) }
     val boardSize: IntSize by boardSizeState
     val dragStartSquareState = remember { mutableStateOf<Int?>(null) }
@@ -367,47 +364,44 @@ fun ChessBoardView(
             .onSizeChanged { boardSizeState.value = it }
             .semantics { contentDescription = "Chess board" }
             .pointerInput(interactive, board, flipped, shakeSquare) {
-                scope.launch {
-                    if (interactive) {
-                        this@pointerInput.detectDragGestures(
-                        onDragStart = { offset: Offset ->
-                            dragMovedState.value = false
-                            lastPosState.value = offset
-                            val sq = squareAt(offset, boardSize, flipped, frameless)
-                            if (sq != null && board.pieceAt(sq) != '.' && isOwnPiece(board, sq)) {
-                                dragStartSquareState.value = sq
+                if (!interactive) return@pointerInput
+                detectDragGestures(
+                    onDragStart = { offset: Offset ->
+                        dragMovedState.value = false
+                        lastPosState.value = offset
+                        val sq = squareAt(offset, boardSize, flipped, frameless)
+                        if (sq != null && board.pieceAt(sq) != '.' && isOwnPiece(board, sq)) {
+                            dragStartSquareState.value = sq
+                        }
+                    },
+                    onDrag = { change: PointerInputChange, offset: Offset ->
+                        dragMovedState.value = true
+                        lastPosState.value = offset
+                        val start = dragStartSquareState.value
+                        if (start != null) {
+                            dragState.value = DragState(start, board.pieceAt(start), offset)
+                        }
+                    },
+                    onDragEnd = {
+                        val start = dragStartSquareState.value
+                        dragStartSquareState.value = null
+                        dragMovedState.value = false
+                        dragState.value = null
+                        if (start != null) {
+                            val endSquare = squareAt(lastPosState.value, boardSize, flipped, frameless)
+                            if (dragMovedState.value) {
+                                currentDragEnd(start, endSquare)
+                            } else {
+                                currentTap(start)
                             }
-                        },
-                        onDrag = { change: PointerInputChange, offset: Offset ->
-                            dragMovedState.value = true
-                            lastPosState.value = offset
-                            val start = dragStartSquareState.value
-                            if (start != null) {
-                                dragState.value = DragState(start, board.pieceAt(start), offset)
-                            }
-                        },
-                        onDragEnd = {
-                            val start = dragStartSquareState.value
-                            dragStartSquareState.value = null
-                            dragMovedState.value = false
-                            dragState.value = null
-                            if (start != null) {
-                                val endSquare = squareAt(lastPosState.value, boardSize, flipped, frameless)
-                                if (dragMovedState.value) {
-                                    currentDragEnd(start, endSquare)
-                                } else {
-                                    currentTap(start)
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            dragStartSquareState.value = null
-                            dragMovedState.value = false
-                            dragState.value = null
-                        },
-                    )
-                    }
-                }
+                        }
+                    },
+                    onDragCancel = {
+                        dragStartSquareState.value = null
+                        dragMovedState.value = false
+                        dragState.value = null
+                    },
+                )
             }
     ) {
         Canvas(Modifier.fillMaxSize()) {
