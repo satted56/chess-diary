@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,8 +17,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -77,6 +81,7 @@ import com.chessdiary.app.ui.components.formatOneDecimal
 import com.chessdiary.app.ui.components.formatPct
 import com.chessdiary.app.ui.components.formatSide
 import com.chessdiary.app.ui.components.formatSignedEvalWin
+import com.chessdiary.app.ui.components.useWideLayout
 import com.chessdiary.app.ui.theme.CDTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -271,6 +276,7 @@ private fun ReviewContent(
         if (selectedLabels.isEmpty()) emptyList() else sideMoves.filter { it.label in selectedLabels }
     }
     val moveRows = remember(result.moves) { buildMoveRows(result.moves) }
+    val wide = useWideLayout()
 
     fun jumpTo(ply: Int, scrollToTop: Boolean = false) {
         val target = ply.coerceIn(0, maxFrame)
@@ -281,7 +287,7 @@ private fun ReviewContent(
             )
         }
         frameIndex = target
-        if (scrollToTop) {
+        if (scrollToTop && !wide) {
             scope.launch { listState.animateScrollToItem(0) }
         }
     }
@@ -299,369 +305,429 @@ private fun ReviewContent(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        item(key = "game-header") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = buildString {
-                        append(formatSide(SIDE_WHITE) + " " + result.whiteName)
-                        result.whiteRating?.let { append(" ($it)") }
-                        append("  ·  ")
-                        append(formatSide(SIDE_BLACK) + " " + result.blackName)
-                        result.blackRating?.let { append(" ($it)") }
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.muted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(10.dp))
-                ResultBadge(result.result)
-            }
-        }
-
-        item(key = "board") {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (flipped) "Black" else "White",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.muted,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "Eval ${frame.evalText}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                BoardWithEvalBar(
-                    board = board,
-                    flipped = flipped,
-                    winWhite = frame.winWhite,
-                    lastMoveUci = frame.lastMoveUci,
-                    lastMoveLabel = move?.label,
-                    bestMoveUci = frame.bestMoveUci,
-                    interactive = false,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (flipped) "White" else "Black",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.muted,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "White win chance ${"%.0f".format(frame.winWhite)}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted,
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // Frame caption / suggestion card. The header and both suggestion
-                // slots have fixed heights so the card never resizes between moves.
-                val playedBest = move != null && (
-                    move.bestWasUci?.equals(move.uci, ignoreCase = true) == true ||
-                        move.label == MoveLabel.BEST ||
-                        move.label == MoveLabel.BRILLIANT
-                    )
-                val primaryLabel = when {
-                    move == null -> "Best move from start"
-                    playedBest -> "Best move played"
-                    move.bestWasSan != null -> "Best move"
-                    else -> null
-                }
-                val primarySan = when {
-                    move == null -> bestSan
-                    playedBest -> move.bestWasSan ?: move.san
-                    else -> move.bestWasSan
-                }
-                val secondaryLabel = if (move != null && bestSan != null) {
-                    "Best move in this position"
-                } else {
-                    null
-                }
-                val secondarySan = if (move != null) bestSan else null
-                val secondaryFallback = when {
-                    move == null -> "Use the controls below to step through the game."
-                    bestSan == null && safeIndex == maxFrame -> "Final position — no further moves."
-                    bestSan == null -> "No engine suggestion for this position."
-                    else -> null
-                }
-                val captionShape = RoundedCornerShape(18.dp)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(captionShape)
-                        .background(colors.surface)
-                        .border(1.dp, colors.border, captionShape)
-                        .padding(16.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (move == null) "Start position" else formatMove(move),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = when {
-                                    move == null -> "Starting position"
-                                    playedBest -> "Best move played"
-                                    else -> "Played move"
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = if (playedBest) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                                color = if (playedBest) colors.labelColor(move.label) else colors.muted,
-                            )
-                        }
-                        if (move != null) {
-                            Spacer(Modifier.width(10.dp))
-                            Column(horizontalAlignment = Alignment.End) {
-                                LabelChip(move.label)
-                                Spacer(Modifier.height(6.dp))
-                                Box(
-                                    modifier = Modifier.height(16.dp),
-                                    contentAlignment = Alignment.CenterEnd,
-                                ) {
-                                    if (move.winDrop > 0.05) {
-                                        Text(
-                                            text = formatSignedEvalWin(move.winDrop),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = colors.labelColor(move.label),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    SuggestionSlot(
-                        label = primaryLabel,
-                        san = primarySan,
-                        accent = colors.boardArrow,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    SuggestionSlot(
-                        label = secondaryLabel,
-                        san = secondarySan,
-                        accent = colors.boardArrow,
-                        fallbackText = secondaryFallback,
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                val filterActive = selectedLabels.isNotEmpty()
-                val firstTarget = if (filterActive) filteredMoves.firstOrNull()?.ply else 0
-                val lastTarget = if (filterActive) filteredMoves.lastOrNull()?.ply else maxFrame
-                val prevTarget = if (filterActive) {
-                    filteredMoves.lastOrNull { it.ply < safeIndex }?.ply
-                } else {
-                    (safeIndex - 1).takeIf { it >= 0 }
-                }
-                val nextTarget = if (filterActive) {
-                    filteredMoves.firstOrNull { it.ply > safeIndex }?.ply
-                } else {
-                    (safeIndex + 1).takeIf { it <= maxFrame }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircleIconButton(
-                        icon = Icons.Rounded.FirstPage,
-                        contentDescription = "First position",
-                        onClick = { firstTarget?.let { jumpTo(it) } },
-                        enabled = firstTarget != null && firstTarget != safeIndex,
-                        size = 40.dp,
-                    )
-                    CircleIconButton(
-                        icon = Icons.Rounded.NavigateBefore,
-                        contentDescription = "Previous move",
-                        onClick = { prevTarget?.let { jumpTo(it) } },
-                        enabled = prevTarget != null,
-                        size = 40.dp,
-                    )
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "$safeIndex / $maxFrame",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.text,
-                        )
-                        Text(
-                            text = if (filterActive) "filtered" else "position",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.muted,
-                        )
-                    }
-                    CircleIconButton(
-                        icon = Icons.Rounded.NavigateNext,
-                        contentDescription = "Next move",
-                        onClick = { nextTarget?.let { jumpTo(it) } },
-                        enabled = nextTarget != null,
-                        size = 40.dp,
-                    )
-                    CircleIconButton(
-                        icon = Icons.Rounded.LastPage,
-                        contentDescription = "Final position",
-                        onClick = { lastTarget?.let { jumpTo(it) } },
-                        enabled = lastTarget != null && lastTarget != safeIndex,
-                        size = 40.dp,
-                    )
-                    CircleIconButton(
-                        icon = Icons.Rounded.ScreenRotation,
-                        contentDescription = "Flip board",
-                        onClick = { flipped = !flipped },
-                        size = 40.dp,
-                    )
-                }
-            }
-        }
-
-        item(key = "summary") {
-            SummaryCard(
-                result = result,
-                perspective = perspective,
-                onPerspectiveChange = {
-                    perspective = it
-                    selectedLabelsRaw = ""
+    @Composable
+    fun GameHeader() {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = buildString {
+                    append(formatSide(SIDE_WHITE) + " " + result.whiteName)
+                    result.whiteRating?.let { append(" ($it)") }
+                    append("  ·  ")
+                    append(formatSide(SIDE_BLACK) + " " + result.blackName)
+                    result.blackRating?.let { append(" ($it)") }
                 },
-                summary = summary,
-                selectedLabels = selectedLabels,
-                onToggleLabel = { label -> tapLabel(label) },
-                onClearLabels = { selectedLabelsRaw = "" },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.width(10.dp))
+            ResultBadge(result.result)
         }
+    }
 
-        item(key = "worst") {
-            WorstMovesCard(
-                summary = summary,
-                perspective = perspective,
-                onMoveClick = { move -> jumpTo(move.ply, scrollToTop = true) },
-            )
-        }
-
-        item(key = "moves-header") {
-            Row(
+    @Composable
+    fun BoardSection() {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .widthIn(max = 620.dp)
+                    .fillMaxWidth(),
+            ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SectionLabel("Move list")
+                Text(
+                    text = if (flipped) "Black" else "White",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.muted,
+                )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "${result.moves.size} plies",
+                    text = "Eval ${frame.evalText}",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.muted,
                 )
             }
-        }
+            Spacer(Modifier.height(8.dp))
+            BoardWithEvalBar(
+                board = board,
+                flipped = flipped,
+                winWhite = frame.winWhite,
+                lastMoveUci = frame.lastMoveUci,
+                lastMoveLabel = move?.label,
+                bestMoveUci = frame.bestMoveUci,
+                interactive = false,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (flipped) "White" else "Black",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.muted,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "White win chance ${"%.0f".format(frame.winWhite)}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted,
+                )
+            }
 
-        item(key = "move-list") {
-            OutlineCard(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                if (moveRows.isEmpty()) {
+            Spacer(Modifier.height(12.dp))
+
+            // Frame caption / suggestion card. The header and both suggestion
+            // slots have fixed heights so the card never resizes between moves.
+            val playedBest = move != null && (
+                move.bestWasUci?.equals(move.uci, ignoreCase = true) == true ||
+                    move.label == MoveLabel.BEST ||
+                    move.label == MoveLabel.BRILLIANT
+                )
+            val primaryLabel = when {
+                move == null -> "Best move from start"
+                playedBest -> "Best move played"
+                move.bestWasSan != null -> "Best move"
+                else -> null
+            }
+            val primarySan = when {
+                move == null -> bestSan
+                playedBest -> move.bestWasSan ?: move.san
+                else -> move.bestWasSan
+            }
+            val secondaryLabel = if (move != null && bestSan != null) {
+                "Best move in this position"
+            } else {
+                null
+            }
+            val secondarySan = if (move != null) bestSan else null
+            val secondaryFallback = when {
+                move == null -> "Use the controls below to step through the game."
+                bestSan == null && safeIndex == maxFrame -> "Final position — no further moves."
+                bestSan == null -> "No engine suggestion for this position."
+                else -> null
+            }
+            val captionShape = RoundedCornerShape(18.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(captionShape)
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, captionShape)
+                    .padding(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (move == null) "Start position" else formatMove(move),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = when {
+                                move == null -> "Starting position"
+                                playedBest -> "Best move played"
+                                else -> "Played move"
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = if (playedBest) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                            color = if (playedBest) colors.labelColor(move.label) else colors.muted,
+                        )
+                    }
+                    if (move != null) {
+                        Spacer(Modifier.width(10.dp))
+                        Column(horizontalAlignment = Alignment.End) {
+                            LabelChip(move.label)
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier.height(16.dp),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                if (move.winDrop > 0.05) {
+                                    Text(
+                                        text = formatSignedEvalWin(move.winDrop),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.labelColor(move.label),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                SuggestionSlot(
+                    label = primaryLabel,
+                    san = primarySan,
+                    accent = colors.boardArrow,
+                )
+                Spacer(Modifier.height(8.dp))
+                SuggestionSlot(
+                    label = secondaryLabel,
+                    san = secondarySan,
+                    accent = colors.boardArrow,
+                    fallbackText = secondaryFallback,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            val filterActive = selectedLabels.isNotEmpty()
+            val firstTarget = if (filterActive) filteredMoves.firstOrNull()?.ply else 0
+            val lastTarget = if (filterActive) filteredMoves.lastOrNull()?.ply else maxFrame
+            val prevTarget = if (filterActive) {
+                filteredMoves.lastOrNull { it.ply < safeIndex }?.ply
+            } else {
+                (safeIndex - 1).takeIf { it >= 0 }
+            }
+            val nextTarget = if (filterActive) {
+                filteredMoves.firstOrNull { it.ply > safeIndex }?.ply
+            } else {
+                (safeIndex + 1).takeIf { it <= maxFrame }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircleIconButton(
+                    icon = Icons.Rounded.FirstPage,
+                    contentDescription = "First position",
+                    onClick = { firstTarget?.let { jumpTo(it) } },
+                    enabled = firstTarget != null && firstTarget != safeIndex,
+                    size = 40.dp,
+                )
+                CircleIconButton(
+                    icon = Icons.Rounded.NavigateBefore,
+                    contentDescription = "Previous move",
+                    onClick = { prevTarget?.let { jumpTo(it) } },
+                    enabled = prevTarget != null,
+                    size = 40.dp,
+                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "No moves in this game.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.muted,
-                        modifier = Modifier.padding(10.dp),
+                        text = "$safeIndex / $maxFrame",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.text,
                     )
-                } else {
+                    Text(
+                        text = if (filterActive) "filtered" else "position",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.muted,
+                    )
+                }
+                CircleIconButton(
+                    icon = Icons.Rounded.NavigateNext,
+                    contentDescription = "Next move",
+                    onClick = { nextTarget?.let { jumpTo(it) } },
+                    enabled = nextTarget != null,
+                    size = 40.dp,
+                )
+                CircleIconButton(
+                    icon = Icons.Rounded.LastPage,
+                    contentDescription = "Final position",
+                    onClick = { lastTarget?.let { jumpTo(it) } },
+                    enabled = lastTarget != null && lastTarget != safeIndex,
+                    size = 40.dp,
+                )
+                CircleIconButton(
+                    icon = Icons.Rounded.ScreenRotation,
+                    contentDescription = "Flip board",
+                    onClick = { flipped = !flipped },
+                    size = 40.dp,
+                )
+            }
+            }
+        }
+    }
+
+    @Composable
+    fun SummarySection() {
+        SummaryCard(
+            result = result,
+            perspective = perspective,
+            onPerspectiveChange = {
+                perspective = it
+                selectedLabelsRaw = ""
+            },
+            summary = summary,
+            selectedLabels = selectedLabels,
+            onToggleLabel = { label -> tapLabel(label) },
+            onClearLabels = { selectedLabelsRaw = "" },
+        )
+    }
+
+    @Composable
+    fun WorstSection() {
+        WorstMovesCard(
+            summary = summary,
+            perspective = perspective,
+            onMoveClick = { move -> jumpTo(move.ply, scrollToTop = true) },
+        )
+    }
+
+    @Composable
+    fun MovesHeader() {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionLabel("Move list")
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "${result.moves.size} plies",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted,
+            )
+        }
+    }
+
+    @Composable
+    fun MoveListSection() {
+        OutlineCard(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+            if (moveRows.isEmpty()) {
+                Text(
+                    text = "No moves in this game.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.muted,
+                    modifier = Modifier.padding(10.dp),
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Spacer(Modifier.width(40.dp))
+                    MoveSideHeader(
+                        label = "White",
+                        white = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    MoveSideHeader(
+                        label = "Black",
+                        white = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                HorizontalDivider(thickness = 1.dp, color = colors.border)
+                moveRows.forEachIndexed { index, row ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 2.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Spacer(Modifier.width(40.dp))
-                        MoveSideHeader(
-                            label = "White",
-                            white = true,
+                        Text(
+                            text = "${row.number}.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.muted,
+                            modifier = Modifier.width(34.dp),
+                            textAlign = TextAlign.End,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        MoveCell(
+                            move = row.white,
+                            selectedPly = safeIndex,
+                            onClick = { move -> jumpTo(move.ply) },
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(4.dp))
-                        MoveSideHeader(
-                            label = "Black",
-                            white = false,
+                        MoveCell(
+                            move = row.black,
+                            selectedPly = safeIndex,
+                            onClick = { move -> jumpTo(move.ply) },
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    HorizontalDivider(thickness = 1.dp, color = colors.border)
-                    moveRows.forEachIndexed { index, row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${row.number}.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.muted,
-                                modifier = Modifier.width(34.dp),
-                                textAlign = TextAlign.End,
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            MoveCell(
-                                move = row.white,
-                                selectedPly = safeIndex,
-                                onClick = { move -> jumpTo(move.ply) },
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            MoveCell(
-                                move = row.black,
-                                selectedPly = safeIndex,
-                                onClick = { move -> jumpTo(move.ply) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        if (index < moveRows.lastIndex) {
-                            HorizontalDivider(thickness = 1.dp, color = colors.border)
-                        }
+                    if (index < moveRows.lastIndex) {
+                        HorizontalDivider(thickness = 1.dp, color = colors.border)
                     }
                 }
             }
         }
+    }
 
-        item(key = "footer") {
-            Text(
-                text = "Analysed at depth ${result.depth} · ${result.engineName ?: "Stockfish"} · " +
-                    "played ${formatDateMillis(result.playedAt * 1000L)} · saved on this device",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.muted,
-                textAlign = TextAlign.Center,
+    @Composable
+    fun Footer() {
+        Text(
+            text = "Analysed at depth ${result.depth} · ${result.engineName ?: "Stockfish"} · " +
+                "played ${formatDateMillis(result.playedAt * 1000L)} · saved on this device",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+        )
+    }
+
+    if (wide) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .weight(0.54f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                GameHeader()
+                BoardSection()
+                Footer()
+            }
+            Box(
+                Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(colors.border)
             )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(0.46f)
+                    .fillMaxHeight(),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 40.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item(key = "summary") { SummarySection() }
+                item(key = "worst") { WorstSection() }
+                item(key = "moves-header") { MovesHeader() }
+                item(key = "move-list") { MoveListSection() }
+            }
+        }
+    } else {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item(key = "game-header") { GameHeader() }
+            item(key = "board") { BoardSection() }
+            item(key = "summary") { SummarySection() }
+            item(key = "worst") { WorstSection() }
+            item(key = "moves-header") { MovesHeader() }
+            item(key = "move-list") { MoveListSection() }
+            item(key = "footer") { Footer() }
         }
     }
 }

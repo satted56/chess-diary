@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -49,6 +51,7 @@ import com.chessdiary.app.ui.components.ResultBadge
 import com.chessdiary.app.ui.components.SectionLabel
 import com.chessdiary.app.ui.components.formatDateMillis
 import com.chessdiary.app.ui.components.formatPct
+import com.chessdiary.app.ui.components.isTablet
 import com.chessdiary.app.ui.components.sourceLabel
 import com.chessdiary.app.ui.theme.CDTheme
 
@@ -62,12 +65,20 @@ fun LibraryScreen(
 ) {
     var pendingDelete by remember { mutableStateOf<SavedGameEntity?>(null) }
     val colors = CDTheme.colors
+    val twoColumns = isTablet()
 
-    LazyColumn(
+    Box(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentAlignment = Alignment.TopCenter,
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth()
+                .widthIn(max = 1000.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
         item {
             Column {
                 SectionLabel("Saved locally")
@@ -132,6 +143,27 @@ fun LibraryScreen(
                     }
                 }
             }
+        } else if (twoColumns) {
+            val rows = games.chunked(2)
+            items(rows, key = { row -> row.first().id }) { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    row.forEach { game ->
+                        Box(Modifier.weight(1f)) {
+                            LibraryCard(
+                                game = game,
+                                onOpen = { onOpen(game.id) },
+                                onDelete = { pendingDelete = game },
+                            )
+                        }
+                    }
+                    if (row.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
         } else {
             items(games, key = { it.id }) { game ->
                 LibraryCard(
@@ -140,6 +172,7 @@ fun LibraryScreen(
                     onDelete = { pendingDelete = game },
                 )
             }
+        }
         }
     }
 

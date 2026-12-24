@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,6 +45,11 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.Executors
+
+const val BOARD_MODE_ENGINE = "engine"
+const val BOARD_MODE_HUMAN = "human"
+val BOARD_ELO_LEVELS = listOf(800, 1000, 1200, 1500, 1800, 2100, 2500)
+const val DEFAULT_BOARD_ELO = 1200
 
 data class ChessComUiState(
     val username: String = "",
@@ -87,6 +93,9 @@ data class BoardState(
     val evaluating: Boolean = false,
     val error: String? = null,
     val perspective: String = SIDE_WHITE,
+    val mode: String = BOARD_MODE_ENGINE,
+    val playerSide: String = SIDE_WHITE,
+    val engineElo: Int = DEFAULT_BOARD_ELO,
 )
 
 sealed interface AnalysisState {
@@ -114,7 +123,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val analyzer = GameAnalyzer(engine)
     private val chessComClient = ChessComClient()
     private val moveFeedback = MoveFeedback(application)
-    private val haptics = HapticManager(application) { _hapticsEnabled.value }
+    private val haptics = HapticManager(application, { _hapticsEnabled.value })
 
     private val _chessCom = MutableStateFlow(
         ChessComUiState(username = prefs.getString(KEY_CHESS_COM_USER, "").orEmpty())
@@ -151,6 +160,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var fetchJob: Job? = null
     private var analysisJob: Job? = null
     private var liveEvalJob: Job? = null
+    private var engineMoveJob: Job? = null
 
     // ---------------------------------------------------------------- theme
 
@@ -312,11 +322,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scheduleLiveEval(state)
     }
 
+    fun setBoardMode(mode: String) {
+        val normalized = if (mode == BOARD_MODE_HUMAN) BOARD_MODE_HUMAN else BOARD_MODE_ENGINE
+        _board.update {
+            it.copy(
+                mode = normalized,
+                selected = null,
+                targets = emptyList(),
+                promotion = null,
+                error = null,
+            )
+        }
+    }
+
+    fun setBoardPlayerSide(side: String) {
+        val normalized = if (side == SIDE_BLACK) SIDE_BLACK else SIDE_WHITE
+        _board.update {
+            it.copy(
+                playerSide = normalized,
+                flipped = normalized == SIDE_BLACK,
+                selected = null,
+                targets = emptyList(),
+                promotion = null,
+                error = null,
+            )
+        }
+    }
+
+    fun setBoardEngineElo(elo: Int) {
+        _board.update { it.copy(engineElo = elo.coerceIn(BOARD_ELO_LEVELS.first(), BOARD_ELO_LEVELS.last())) }
+    }
+
+    fun startBoardGame() {
+        val state = _board.value
+        liveEvalJob?.cancel()
+        engineMoveJob?.cancel()
+        engineMoveJob = null
+        val next = state.copy(
+            moves = emptyList(),
+            sanMoves = emptyList(),
+            viewPly = 0,
+            board = ChessBoard.fromFen(ChessBoard.START_FEN),
+            flipped = state.playerSide == SIDE_BLACK,
+            selected = null,
+            targets = emptyList(),
+            promotion = null,
+            liveEval = null,
+            evaluating = false,
+            error = null,
+        )
+        _board.value = next
+        scheduleLiveEval(next)
+    }
+
     fun boardTap(square: Int) {
         if (_analysisState.value is AnalysisState.Running) return
         if (square !in 0..63) return
         val state = _board.value
         if (state.promotion != null) return
+        if (state.mode == BOARD_MODE_ENGINE && sideToMove(state.board) != state.playerSide) return
         val board = state.board
 
         val selected = state.selected
@@ -398,11 +462,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun boardUndo() {
         val state = _board.value
         if (state.moves.isEmpty()) return
+        var drop = 1
+        if (state.mode == BOARD_MODE_ENGINE && state.moves.size > 1) {
+            val afterOne = replayBoard(state.moves, state.moves.size - 1)
+            if (sideToMove(afterOne) != state.playerSide) drop = 2
+        }
+        val newMoves = state.moves.dropLast(drop)
+        val newSans = state.sanMoves.dropLast(drop)
         updateBoardView(
             state,
-            moves = state.moves.dropLast(1),
-            sans = state.sanMoves.dropLast(1),
-            viewPly = minOf(state.viewPly, state.moves.size - 1),
+            moves = newMoves,
+            sans = newSans,
+            viewPly = newMoves.size,
         )
     }
 
@@ -502,8 +573,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    private fun sideToMove(board: ChessBoard): String =
+        if (board.sideToMove == 'w') SIDE_WHITE else SIDE_BLACK
+
+    private fun findBoardMove(board: ChessBoard, uci: String?): ChessMove? {
+        if (uci == null || uci.length < 4) return null
+        val from = parseSquare(uci.take(2)) ?: return null
+        val to = parseSquare(uci.drop(2).take(2)) ?: return null
+        val promo = uci.getOrNull(4)?.takeIf { it.isLetter() }?.lowercaseChar()
+        return board.legalMoves().firstOrNull {
+            it.from == from && it.to == to &&
+                (promo == null || it.promotion?.lowercaseChar() == promo)
+        }
+    }
+
+    private fun queueEngineMove(fen: String, uci: String?) {
+        if (uci == null) return
+        engineMoveJob?.cancel()
+        engineMoveJob = viewModelScope.launch {
+            delay(320)
+            val latest = _board.value
+            if (latest.board.toFen() != fen) return@launch
+            if (latest.mode != BOARD_MODE_ENGINE) return@launch
+            if (sideToMove(latest.board) == latest.playerSide) return@launch
+            val move = findBoardMove(latest.board, uci) ?: return@launch
+            engineMoveJob = null
+            playBoardMove(move)
+        }
+    }
+
     private fun scheduleLiveEval(state: BoardState) {
         liveEvalJob?.cancel()
+        engineMoveJob?.cancel()
+        engineMoveJob = null
         val board = state.board
         val fen = board.toFen()
         val terminal = AnalysisLogic.terminalWhiteEval(board)
@@ -531,9 +633,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _board.update {
             if (it.board.toFen() == fen) it.copy(evaluating = true, error = null) else it
         }
+        val engineTurn = state.mode == BOARD_MODE_ENGINE && sideToMove(board) != state.playerSide
+        val eloLimit = if (engineTurn) state.engineElo else null
         liveEvalJob = viewModelScope.launch {
             try {
-                val evaluation = onEngine { engine.evaluate(fen, _engineDepth.value) }
+                val evaluation = onEngine { engine.evaluate(fen, _engineDepth.value, eloLimit) }
                 if (_analysisState.value is AnalysisState.Running) return@launch
                 val white = AnalysisLogic.whiteEvalFromUci(evaluation, whiteToMove = board.sideToMove == 'w')
                 _board.update { current ->
@@ -552,6 +656,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         current
                     }
+                }
+                val current = _board.value
+                if (current.board.toFen() == fen &&
+                    current.mode == BOARD_MODE_ENGINE &&
+                    sideToMove(current.board) != current.playerSide
+                ) {
+                    queueEngineMove(fen, white.bestMoveUci)
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -575,6 +686,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun startAnalysis(request: AnalysisRequest) {
         if (_analysisState.value is AnalysisState.Running) return
         liveEvalJob?.cancel()
+        engineMoveJob?.cancel()
+        engineMoveJob = null
         _board.update { it.copy(evaluating = false) }
         val total = runCatching { PgnParser.parse(request.pgn).moves.size }.getOrDefault(0)
         _analysisState.value = AnalysisState.Running(
@@ -686,6 +799,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fetchJob?.cancel()
         analysisJob?.cancel()
         liveEvalJob?.cancel()
+        engineMoveJob?.cancel()
         moveFeedback.release()
         haptics.release()
         engine.close()

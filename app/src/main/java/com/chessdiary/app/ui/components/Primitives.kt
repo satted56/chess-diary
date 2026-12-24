@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -371,47 +373,54 @@ fun MinimalTopBar(
     onBack: (() -> Unit)? = null,
 ) {
     val colors = CDTheme.colors
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.background)
-            .statusBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
-            .height(48.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .statusBarsPadding(),
     ) {
-        if (onBack != null) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .widthIn(max = 1100.dp)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .height(48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onBack != null) {
+                CircleIconButton(
+                    icon = Icons.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = onBack,
+                    size = 40.dp,
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.text,
+                )
+            } else {
+                BrandMark()
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.2).sp,
+                    ),
+                    color = colors.text,
+                )
+            }
+            Spacer(Modifier.weight(1f))
             CircleIconButton(
-                icon = Icons.Rounded.ArrowBack,
-                contentDescription = "Back",
-                onClick = onBack,
+                icon = Icons.Rounded.Settings,
+                contentDescription = "Settings",
+                onClick = onOpenSettings,
                 size = 40.dp,
             )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.text,
-            )
-        } else {
-            BrandMark()
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.2).sp,
-                ),
-                color = colors.text,
-            )
         }
-        Spacer(Modifier.weight(1f))
-        CircleIconButton(
-            icon = Icons.Rounded.Settings,
-            contentDescription = "Settings",
-            onClick = onOpenSettings,
-            size = 40.dp,
-        )
     }
 }
 
@@ -422,6 +431,53 @@ val AppNavItems = listOf(
     NavItem("board", "Board", Icons.Rounded.GridView),
     NavItem("library", "Library", Icons.Rounded.Bookmarks),
 )
+
+@Composable
+fun SideNav(
+    selected: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors: ChessDiaryColors = CDTheme.colors
+    Column(
+        modifier = modifier
+            .width(92.dp)
+            .fillMaxHeight()
+            .background(colors.background)
+            .padding(horizontal = 10.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        AppNavItems.forEach { item ->
+            val isSelected = item.route == selected
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (isSelected) colors.surfaceMuted else Color.Transparent)
+                    .clickable(role = Role.Tab) { onSelect(item.route) }
+                    .padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    imageVector = item.icon,
+                    contentDescription = null,
+                    tint = if (isSelected) colors.text else colors.muted,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = if (isSelected) colors.text else colors.muted,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun BottomNav(

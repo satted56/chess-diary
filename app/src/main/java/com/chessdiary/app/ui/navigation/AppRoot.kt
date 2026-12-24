@@ -1,12 +1,17 @@
 package com.chessdiary.app.ui.navigation
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -18,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -36,13 +42,17 @@ import com.chessdiary.app.ui.components.AnalysisProgressDialog
 import com.chessdiary.app.ui.components.BottomNav
 import com.chessdiary.app.ui.components.MinimalTopBar
 import com.chessdiary.app.ui.components.SettingsSheet
+import com.chessdiary.app.ui.components.SideNav
+import com.chessdiary.app.ui.components.useNavRail
 import com.chessdiary.app.ui.screens.BoardScreen
+import com.chessdiary.app.ui.screens.BoardSetupScreen
 import com.chessdiary.app.ui.screens.HomeScreen
 import com.chessdiary.app.ui.screens.LibraryScreen
 import com.chessdiary.app.ui.screens.ReviewScreen
 import com.chessdiary.app.ui.theme.CDTheme
 
 private val ROOT_ROUTES = setOf("home", "board", "library")
+private const val GAME_ROUTE = "board/play"
 
 @Composable
 fun ChessDiaryAppRoot(
@@ -52,6 +62,7 @@ fun ChessDiaryAppRoot(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route ?: "home"
     val isRoot = route in ROOT_ROUTES
+    val isGame = route == GAME_ROUTE
 
     val chessCom by viewModel.chessCom.collectAsStateWithLifecycle()
     val pgn by viewModel.pgn.collectAsStateWithLifecycle()
@@ -88,6 +99,17 @@ fun ChessDiaryAppRoot(
         }
     }
 
+    val showRail = isRoot && useNavRail()
+    val navigateToRoot: (String) -> Unit = { destination ->
+        navController.navigate(destination) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = CDTheme.colors.background,
@@ -103,30 +125,45 @@ fun ChessDiaryAppRoot(
             }
         },
         bottomBar = {
-            if (isRoot) {
+            if (isRoot && !showRail) {
                 BottomNav(
                     selected = route,
-                    onSelect = { destination ->
-                        navController.navigate(destination) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onSelect = navigateToRoot,
                 )
             }
         },
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = "home",
+        Row(
             modifier = Modifier
+                .fillMaxSize()
                 .padding(innerPadding)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .then(
+                    if (isGame) Modifier
+                    else Modifier.windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                    )
+                )
                 .imePadding(),
         ) {
+            if (showRail) {
+                SideNav(
+                    selected = route,
+                    onSelect = navigateToRoot,
+                )
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(CDTheme.colors.border)
+                )
+            }
+            NavHost(
+                navController = navController,
+                startDestination = "home",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
             composable("home") {
                 HomeScreen(
                     chessCom = chessCom,
@@ -147,6 +184,20 @@ fun ChessDiaryAppRoot(
                 )
             }
             composable("board") {
+                BoardSetupScreen(
+                    state = board,
+                    onModeChange = viewModel::setBoardMode,
+                    onPlayerSideChange = viewModel::setBoardPlayerSide,
+                    onEngineEloChange = viewModel::setBoardEngineElo,
+                    onPlay = {
+                        viewModel.startBoardGame()
+                        navController.navigate(GAME_ROUTE) {
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
+            composable(GAME_ROUTE) {
                 BoardScreen(
                     state = board,
                     onEnsureEval = viewModel::ensureBoardEval,
@@ -156,12 +207,9 @@ fun ChessDiaryAppRoot(
                     onUndo = viewModel::boardUndo,
                     onReset = viewModel::boardReset,
                     onFlip = viewModel::boardFlip,
-                    onFirst = viewModel::boardFirst,
-                    onPrev = viewModel::boardPrev,
-                    onNext = viewModel::boardNext,
-                    onLast = viewModel::boardLast,
-                    onJump = viewModel::boardJump,
                     onAnalyze = viewModel::analyzeBoard,
+                    onBack = { navController.popBackStack() },
+                    onOpenSettings = { showSettings = true },
                 )
             }
             composable("library") {
@@ -169,15 +217,7 @@ fun ChessDiaryAppRoot(
                     games = savedGames,
                     onOpen = { id -> navController.navigate("review/$id") },
                     onDelete = viewModel::deleteSavedGame,
-                    onGoHome = {
-                        navController.navigate("home") {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onGoHome = { navigateToRoot("home") },
                 )
             }
             composable(
@@ -194,6 +234,7 @@ fun ChessDiaryAppRoot(
                     onBack = { navController.popBackStack() },
                     onOpenSettings = { showSettings = true },
                 )
+            }
             }
         }
     }

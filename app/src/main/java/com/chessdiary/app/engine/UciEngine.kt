@@ -44,10 +44,22 @@ class UciEngine(
     var engineName: String? = null
         private set
 
-    fun evaluate(fen: String, depth: Int = DEFAULT_DEPTH): UciEvaluation {
+    fun evaluate(
+        fen: String,
+        depth: Int = DEFAULT_DEPTH,
+        eloLimit: Int? = null,
+    ): UciEvaluation {
         val active = ensureStarted()
         try {
             active.drainAvailable()
+            if (eloLimit != null) {
+                active.send("setoption name UCI_LimitStrength value true")
+                active.send("setoption name UCI_Elo value ${eloLimit.coerceIn(MIN_UCI_ELO, MAX_UCI_ELO)}")
+                active.send("setoption name Skill Level value ${skillLevelForElo(eloLimit)}")
+            } else {
+                active.send("setoption name UCI_LimitStrength value false")
+                active.send("setoption name Skill Level value 20")
+            }
             active.send("position fen $fen")
             active.send("go depth ${depth.coerceIn(1, 40)}")
             return readSearch(active)
@@ -329,6 +341,19 @@ class UciEngine(
 
     companion object {
         const val DEFAULT_DEPTH = 12
+        const val MIN_UCI_ELO = 1320
+        const val MAX_UCI_ELO = 3190
+
+        private fun skillLevelForElo(elo: Int): Int = when {
+            elo <= 800 -> 0
+            elo <= 1000 -> 2
+            elo <= 1200 -> 4
+            elo <= 1500 -> 8
+            elo <= 1800 -> 12
+            elo <= 2100 -> 15
+            elo <= 2500 -> 18
+            else -> 20
+        }
         private const val START_TIMEOUT_MS = 15_000L
         private const val ABORT_TIMEOUT_MS = 2_500L
         private const val EOF = "\u0000EOF"

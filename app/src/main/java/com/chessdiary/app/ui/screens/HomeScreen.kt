@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +65,7 @@ import com.chessdiary.app.ui.components.SegmentedControl
 import com.chessdiary.app.ui.components.formatDateSeconds
 import com.chessdiary.app.ui.components.formatSide
 import com.chessdiary.app.ui.components.formatTimeClass
+import com.chessdiary.app.ui.components.isTablet
 import com.chessdiary.app.ui.theme.CDTheme
 
 @Composable
@@ -80,17 +84,25 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val twoColumns = isTablet()
 
-    LazyColumn(
+    Box(
         modifier = modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
-            top = 8.dp,
-            bottom = 32.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentAlignment = Alignment.TopCenter,
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth()
+                .widthIn(max = 1000.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 8.dp,
+                bottom = 32.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
         item {
             Column(modifier = Modifier.padding(bottom = 2.dp)) {
                 SectionLabel("On-device chess review")
@@ -102,9 +114,11 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Stockfish 19 reviews your games privately on this phone. No account, no server, no upload.",
+                    text = "Stockfish chess engine",
                     style = MaterialTheme.typography.bodyLarge,
                     color = CDTheme.colors.muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -117,24 +131,26 @@ fun HomeScreen(
             )
         }
 
-        when (tab) {
-            0 -> chessComSection(
-                state = chessCom,
-                onUsernameChange = onUsernameChange,
-                onFetch = onFetchChessCom,
-                onAnalyze = onAnalyzeChessCom,
-            )
-            1 -> pgnSection(
-                state = pgn,
-                onChange = onPgnChange,
-                onPerspective = onPgnPerspectiveChange,
-                onAnalyze = onAnalyzePgn,
-            )
-            else -> boardSection(
-                state = board,
-                onOpenBoard = onOpenBoard,
-                onAnalyzeBoard = onAnalyzeBoard,
-            )
+            when (tab) {
+                0 -> chessComSection(
+                    state = chessCom,
+                    onUsernameChange = onUsernameChange,
+                    onFetch = onFetchChessCom,
+                    onAnalyze = onAnalyzeChessCom,
+                    twoColumns = twoColumns,
+                )
+                1 -> pgnSection(
+                    state = pgn,
+                    onChange = onPgnChange,
+                    onPerspective = onPgnPerspectiveChange,
+                    onAnalyze = onAnalyzePgn,
+                )
+                else -> boardSection(
+                    state = board,
+                    onOpenBoard = onOpenBoard,
+                    onAnalyzeBoard = onAnalyzeBoard,
+                )
+            }
         }
     }
 }
@@ -144,6 +160,7 @@ private fun LazyListScope.chessComSection(
     onUsernameChange: (String) -> Unit,
     onFetch: () -> Unit,
     onAnalyze: (FetchedGame) -> Unit,
+    twoColumns: Boolean,
 ) {
     item {
         OutlineCard {
@@ -218,8 +235,30 @@ private fun LazyListScope.chessComSection(
                 )
             }
         }
-        items(state.games, key = { "${it.url}-${it.endTime}-${it.pgn.hashCode()}" }) { game ->
-            ChessComGameCard(game = game, onAnalyze = { onAnalyze(game) })
+        if (twoColumns) {
+            val rows = state.games.chunked(2)
+            items(
+                rows,
+                key = { row -> "${row.first().url}-${row.first().endTime}-${row.first().pgn.hashCode()}" },
+            ) { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    row.forEach { game ->
+                        Box(Modifier.weight(1f)) {
+                            ChessComGameCard(game = game, onAnalyze = { onAnalyze(game) })
+                        }
+                    }
+                    if (row.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        } else {
+            items(state.games, key = { "${it.url}-${it.endTime}-${it.pgn.hashCode()}" }) { game ->
+                ChessComGameCard(game = game, onAnalyze = { onAnalyze(game) })
+            }
         }
     }
 }

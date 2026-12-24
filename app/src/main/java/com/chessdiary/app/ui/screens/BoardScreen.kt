@@ -1,36 +1,28 @@
 package com.chessdiary.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FirstPage
-import androidx.compose.material.icons.rounded.LastPage
-import androidx.compose.material.icons.rounded.NavigateBefore
-import androidx.compose.material.icons.rounded.NavigateNext
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,23 +34,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.chessdiary.app.BOARD_MODE_ENGINE
 import com.chessdiary.app.BoardState
-import com.chessdiary.app.ui.components.BoardWithEvalBar
-import com.chessdiary.app.ui.components.CircleIconButton
-import com.chessdiary.app.ui.components.InfoPill
-import com.chessdiary.app.ui.components.OutlineCard
+import com.chessdiary.app.analysis.SIDE_BLACK
+import com.chessdiary.app.analysis.SIDE_WHITE
+import com.chessdiary.app.ui.components.ChessBoardView
+import com.chessdiary.app.ui.components.MinimalTopBar
 import com.chessdiary.app.ui.components.PillButton
 import com.chessdiary.app.ui.components.PillKind
-import com.chessdiary.app.ui.components.SectionLabel
 import com.chessdiary.app.ui.theme.CDTheme
-import kotlin.math.abs
 
+/**
+ * Full-screen in-game board. The settings/setup live on the separate "board" route;
+ * this screen only shows the match itself: top bar, opponent label, board and the
+ * bottom action bar.
+ */
 @Composable
 fun BoardScreen(
     state: BoardState,
@@ -69,12 +65,9 @@ fun BoardScreen(
     onUndo: () -> Unit,
     onReset: () -> Unit,
     onFlip: () -> Unit,
-    onFirst: () -> Unit,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    onLast: () -> Unit,
-    onJump: (Int) -> Unit,
     onAnalyze: () -> Unit,
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) { onEnsureEval() }
@@ -82,264 +75,303 @@ fun BoardScreen(
     val colors = CDTheme.colors
     val board = state.board
     val fen = board.toFen()
+    val sideToMove = if (board.sideToMove == 'w') SIDE_WHITE else SIDE_BLACK
+    val humanTurn = state.mode != BOARD_MODE_ENGINE || sideToMove == state.playerSide
     val live = state.liveEval?.takeIf { it.fen == fen }
     val lastMove = state.moves.getOrNull(state.viewPly - 1)
-    val whiteToMove = board.sideToMove == 'w'
-    val topSide = if (state.flipped) "White" else "Black"
-    val bottomSide = if (state.flipped) "Black" else "White"
-    val isViewingHistory = state.viewPly < state.moves.size
 
-    val status = when {
-        board.isCheckmate() -> "Checkmate · ${if (whiteToMove) "Black" else "White"} wins"
+    var hintFen by remember { mutableStateOf<String?>(null) }
+    var dismissedResultFen by remember { mutableStateOf<String?>(null) }
+    var showOptions by remember { mutableStateOf(false) }
+    var showAbort by remember { mutableStateOf(false) }
+
+    LaunchedEffect(fen) {
+        if (hintFen != null && hintFen != fen) hintFen = null
+    }
+
+    val terminal = board.isCheckmate() ||
+        board.isStalemate() ||
+        board.isInsufficientMaterial() ||
+        board.isFiftyMoveRule()
+    val resultText = when {
+        board.isCheckmate() -> "Checkmate · ${if (board.sideToMove == 'w') "Black" else "White"} wins"
         board.isStalemate() -> "Draw · stalemate"
         board.isInsufficientMaterial() -> "Draw · insufficient material"
         board.isFiftyMoveRule() -> "Draw · fifty-move rule"
-        board.isInCheck() -> "${if (whiteToMove) "White" else "Black"} to move · check"
-        else -> "${if (whiteToMove) "White" else "Black"} to move"
+        else -> ""
     }
 
-    Column(
+    // In Stockfish games the opponent label stays "Stockfish" (or the selected side
+    // name for two-player games).
+    val opponentLabel = if (state.mode == BOARD_MODE_ENGINE) {
+        "Stockfish"
+    } else {
+        if (board.sideToMove == 'w') "White" else "Black"
+    }
+
+    val hintArrow = if (hintFen == fen) live?.bestMoveUci else null
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
+            .background(colors.background),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                SectionLabel("Interactive board")
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (isViewingHistory) "Viewing move ${state.viewPly} of ${state.moves.size}" else "Play a game",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.text,
-                )
-            }
-            if (isViewingHistory) {
-                PillButton(
-                    text = "Return to live",
-                    onClick = onLast,
-                    kind = PillKind.Secondary,
-                    minHeight = 38.dp,
-                    horizontalPadding = 14.dp,
-                )
-            }
-        }
+        val width = maxWidth
+        val height = maxHeight
+        val labelHeight = 44.dp
+        val bottomBarReserve = 96.dp
+        // Reference geometry: on a 1080 x 2424 screen the board spans y=784..1864
+        // (width 100%, height = width). Scale the vertical position with width.
+        val targetBoardTop = width * (784f / 1080f)
+        val maxBoardTop = (height - width - bottomBarReserve).coerceAtLeast(0.dp)
+        val boardTop = targetBoardTop.coerceAtMost(maxBoardTop)
+        val labelTop = (boardTop - labelHeight).coerceAtLeast(0.dp)
 
-        Spacer(Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = topSide,
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.muted,
-            )
-            Spacer(Modifier.weight(1f))
-            if (state.evaluating) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(12.dp),
-                        strokeWidth = 1.5.dp,
-                        color = colors.muted,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Thinking…",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted,
-                    )
-                }
-            } else if (live != null) {
-                Text(
-                    text = "Eval ${live.evalText}" + if (live.depth > 0) " · depth ${live.depth}" else "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted,
-                )
-            } else {
-                Text(
-                    text = "Eval —",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        BoardWithEvalBar(
-            board = board,
-            flipped = state.flipped,
-            winWhite = live?.winWhite ?: 50.0,
-            selected = state.selected,
-            legalTargets = state.targets,
-            lastMoveUci = lastMove,
-            bestMoveUci = live?.bestMoveUci,
-            interactive = true,
-            onSquareTap = onSquareTap,
+        // Top bar: back, "Chess Diary", settings.
+        MinimalTopBar(
+            title = "Chess Diary",
+            onOpenSettings = onOpenSettings,
+            onBack = onBack,
+            modifier = Modifier.align(Alignment.TopCenter),
         )
 
-        Spacer(Modifier.height(8.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        // Only the opponent / turn label above the board.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(top = labelTop)
+                .height(labelHeight),
+            contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = bottomSide,
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.muted,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = status,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (board.isInCheck()) colors.error else colors.muted,
+                text = opponentLabel,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.text,
             )
         }
 
-        Spacer(Modifier.height(16.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        // Full-width square board with no frame/padding; coordinates are drawn
+        // inside the squares. Eval bar/eval text/move navigation stay in Analyse.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(top = boardTop),
         ) {
-            CircleIconButton(
-                icon = Icons.Rounded.FirstPage,
-                contentDescription = "First move",
-                onClick = onFirst,
-                enabled = state.viewPly > 0,
-                size = 42.dp,
-            )
-            CircleIconButton(
-                icon = Icons.Rounded.NavigateBefore,
-                contentDescription = "Previous move",
-                onClick = onPrev,
-                enabled = state.viewPly > 0,
-                size = 42.dp,
-            )
-            CircleIconButton(
-                icon = Icons.Rounded.NavigateNext,
-                contentDescription = "Next move",
-                onClick = onNext,
-                enabled = state.viewPly < state.moves.size,
-                size = 42.dp,
-            )
-            CircleIconButton(
-                icon = Icons.Rounded.LastPage,
-                contentDescription = "Last move",
-                onClick = onLast,
-                enabled = state.viewPly < state.moves.size,
-                size = 42.dp,
-            )
-            CircleIconButton(
-                icon = Icons.Rounded.ScreenRotation,
-                contentDescription = "Flip board",
-                onClick = onFlip,
-                size = 42.dp,
-            )
-            CircleIconButton(
-                icon = Icons.Rounded.Undo,
-                contentDescription = "Undo last move",
-                onClick = onUndo,
-                enabled = state.moves.isNotEmpty(),
-                size = 42.dp,
+            ChessBoardView(
+                board = board,
+                flipped = state.flipped,
+                selected = state.selected,
+                legalTargets = state.targets,
+                lastMoveUci = lastMove,
+                bestMoveUci = hintArrow,
+                interactive = humanTurn && !terminal,
+                frameless = true,
+                onSquareTap = onSquareTap,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
             )
         }
 
         if (state.error != null) {
-            Spacer(Modifier.height(14.dp))
-            ErrorBanner(state.error)
+            Text(
+                text = state.error ?: "",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.error,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 108.dp, start = 20.dp, end = 20.dp),
+            )
         }
 
-        Spacer(Modifier.height(16.dp))
-
+        // Bottom action bar: Options, Abort, Hint, Undo (icon + label).
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(colors.background)
+                .navigationBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PillButton(
-                text = "Analyse game",
-                onClick = onAnalyze,
-                enabled = state.moves.isNotEmpty(),
-                icon = Icons.Rounded.PlayArrow,
-                modifier = Modifier.weight(1f),
+            GameActionButton(
+                icon = Icons.Rounded.Tune,
+                label = "Options",
+                onClick = { showOptions = true },
             )
-            PillButton(
-                text = "Reset",
-                onClick = onReset,
-                enabled = state.moves.isNotEmpty(),
-                kind = PillKind.Secondary,
-                modifier = Modifier.width(104.dp),
-                horizontalPadding = 12.dp,
+            GameActionButton(
+                icon = Icons.Rounded.Close,
+                label = "Abort",
+                onClick = { showAbort = true },
+            )
+            GameActionButton(
+                icon = Icons.Rounded.Lightbulb,
+                label = "Hint",
+                active = hintFen == fen,
+                onClick = {
+                    hintFen = fen
+                    onEnsureEval()
+                },
+            )
+            GameActionButton(
+                icon = Icons.Rounded.Undo,
+                label = "Undo",
+                enabled = state.moves.isNotEmpty() && !terminal,
+                onClick = onUndo,
             )
         }
+    }
 
-        Spacer(Modifier.height(18.dp))
-
-        OutlineCard(contentPadding = PaddingValues(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel("Moves")
-                Spacer(Modifier.weight(1f))
+    if (showOptions) {
+        AlertDialog(
+            onDismissRequest = { showOptions = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.text,
+            textContentColor = colors.muted,
+            shape = RoundedCornerShape(24.dp),
+            title = {
                 Text(
-                    text = if (state.moves.isEmpty()) "0 plies" else "${state.viewPly} / ${state.moves.size} plies",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.muted,
+                    text = "Options",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.text,
                 )
-            }
-            Spacer(Modifier.height(12.dp))
-            if (state.sanMoves.isEmpty()) {
-                Text(
-                    text = "Tap a piece to see legal moves. The eval bar and best-move arrow update after every move.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.muted,
-                )
-            } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(state.sanMoves) { index, san ->
-                        val ply = index + 1
-                        val selected = ply == state.viewPly
-                        val moveNumber = index / 2 + 1
-                        val label = if (index % 2 == 0) "$moveNumber. $san" else san
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (selected) colors.primary else colors.surfaceMuted)
-                                .border(1.dp, if (selected) colors.primary else colors.border, RoundedCornerShape(50))
-                                .clickable(role = Role.Button) { onJump(ply) }
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                ),
-                                color = if (selected) colors.onPrimary else colors.text,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(
+                        text = "Flip board",
+                        onClick = {
+                            onFlip()
+                            showOptions = false
+                        },
+                        kind = PillKind.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
+                        minHeight = 44.dp,
+                    )
+                    PillButton(
+                        text = "Restart game",
+                        onClick = {
+                            showOptions = false
+                            onReset()
+                        },
+                        kind = PillKind.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
+                        minHeight = 44.dp,
+                    )
+                    PillButton(
+                        text = "Analyse game",
+                        onClick = {
+                            showOptions = false
+                            onAnalyze()
+                        },
+                        enabled = state.moves.isNotEmpty(),
+                        kind = PillKind.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
+                        minHeight = 44.dp,
+                    )
+                    PillButton(
+                        text = "Board settings",
+                        onClick = {
+                            showOptions = false
+                            onBack()
+                        },
+                        kind = PillKind.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
+                        minHeight = 44.dp,
+                    )
                 }
-            }
-        }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showOptions = false }) {
+                    Text("Close", color = colors.text)
+                }
+            },
+        )
+    }
 
-        if (live != null && !state.evaluating) {
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                InfoPill(
-                    text = "White win chance ${"%.0f".format(live.winWhite)}% · best ${live.bestMoveUci ?: "—"}"
+    if (showAbort) {
+        AlertDialog(
+            onDismissRequest = { showAbort = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.text,
+            textContentColor = colors.muted,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Abort game?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.text,
                 )
-            }
-        }
+            },
+            text = {
+                Text(
+                    text = "You will return to board settings. This game will not be saved.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+            },
+            confirmButton = {
+                PillButton(
+                    text = "Abort",
+                    onClick = {
+                        showAbort = false
+                        onBack()
+                    },
+                    kind = PillKind.Danger,
+                    minHeight = 40.dp,
+                    horizontalPadding = 16.dp,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showAbort = false }) {
+                    Text("Cancel", color = colors.text)
+                }
+            },
+        )
+    }
+
+    if (terminal && dismissedResultFen != fen) {
+        AlertDialog(
+            onDismissRequest = { dismissedResultFen = fen },
+            containerColor = colors.surface,
+            titleContentColor = colors.text,
+            textContentColor = colors.muted,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = resultText,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.text,
+                )
+            },
+            text = {
+                Text(
+                    text = "The game has ended.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+            },
+            confirmButton = {
+                PillButton(
+                    text = "Rematch",
+                    onClick = {
+                        dismissedResultFen = fen
+                        onReset()
+                    },
+                    minHeight = 40.dp,
+                    horizontalPadding = 16.dp,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { dismissedResultFen = fen }) {
+                    Text("View board", color = colors.text)
+                }
+            },
+        )
     }
 
     val prompt = state.promotion
@@ -366,7 +398,7 @@ fun BoardScreen(
                         'N' to "Knight",
                     ).forEach { (piece, name) ->
                         PillButton(
-                            text = "$name  (${piece})",
+                            text = "$name  ($piece)",
                             onClick = { onChoosePromotion(piece) },
                             kind = PillKind.Secondary,
                             modifier = Modifier.fillMaxWidth(),
@@ -381,6 +413,41 @@ fun BoardScreen(
                     Text("Cancel", color = colors.text)
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun GameActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    active: Boolean = false,
+) {
+    val colors = CDTheme.colors
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.38f)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (active) colors.primary else colors.text,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (active) colors.primary else colors.text,
+            maxLines = 1,
         )
     }
 }

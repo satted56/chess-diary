@@ -12,8 +12,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
@@ -60,13 +63,19 @@ fun SettingsSheet(
         containerColor = colors.surface,
         contentColor = colors.text,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
         ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+            ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -173,16 +182,17 @@ fun SettingsSheet(
                     "dark" -> 2
                     else -> 0
                 },
-                onSelect = { index ->
-                    onThemeModeChange(
-                        when (index) {
-                            1 -> "light"
-                            2 -> "dark"
-                            else -> "system"
-                        }
-                    )
-                },
-            )
+                    onSelect = { index ->
+                        onThemeModeChange(
+                            when (index) {
+                                1 -> "light"
+                                2 -> "dark"
+                                else -> "system"
+                            }
+                        )
+                    },
+                )
+            }
         }
     }
 }

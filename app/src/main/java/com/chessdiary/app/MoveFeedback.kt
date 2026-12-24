@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import kotlin.math.roundToInt
 
 /**
  * Tiny feedback helper for moves played on the interactive board: a soft wooden
@@ -38,15 +39,23 @@ class MoveFeedback(context: Context) {
         }
     }
 
-    fun onMoveMade(soundEnabled: Boolean = true, hapticsEnabled: Boolean = true) {
-        if (soundEnabled) {
-            runCatching { soundPool.play(moveSoundId, 0.6f, 0.6f, 1, 0, 1f) }
+    fun onMoveMade(
+        soundEnabled: Boolean = true,
+        hapticsEnabled: Boolean = true,
+        soundVolume: Float = 0.6f,
+        vibrationStrength: Float = 1f,
+    ) {
+        val volume = soundVolume.coerceIn(0f, 1f)
+        if (soundEnabled && volume > 0f) {
+            runCatching { soundPool.play(moveSoundId, volume, volume, 1, 0, 1f) }
         }
-        if (hapticsEnabled) {
+        val strength = vibrationStrength.coerceIn(0f, 1f)
+        if (hapticsEnabled && strength > 0f) {
             runCatching {
                 val v = vibrator ?: return@runCatching
                 if (!v.hasVibrator()) return@runCatching
-                v.vibrate(VibrationEffect.createOneShot(MOVE_VIBRATION_MS, MOVE_VIBRATION_AMPLITUDE))
+                val amplitude = (MOVE_VIBRATION_AMPLITUDE * strength).roundToInt().coerceIn(1, 255)
+                v.vibrate(VibrationEffect.createOneShot(MOVE_VIBRATION_MS, amplitude))
             }
         }
     }

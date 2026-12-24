@@ -2,6 +2,7 @@ package com.chessdiary.app.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,11 +31,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -48,8 +52,10 @@ import com.chessdiary.app.analysis.MoveLabel
 import com.chessdiary.app.analysis.parseSquare
 import com.chessdiary.app.ui.theme.CDTheme
 import com.chessdiary.app.ui.theme.ChessDiaryColors
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /** Fraction of the board's side reserved for the coordinate frame on each side. */
 private const val FRAME_FRACTION = 0.062f
@@ -92,6 +98,14 @@ private fun squareCenter(
     gridX + (viewCol(square, flipped) + 0.5f) * cell,
     gridY + (viewRow(square, flipped) + 0.5f) * cell,
 )
+
+/** Corner square for a knight's L-shaped path, or null for any other move type. */
+private fun knightElbow(from: Offset, to: Offset, fromSquare: Int, toSquare: Int): Offset? {
+    val fileDiff = abs((toSquare % 8) - (fromSquare % 8))
+    val rankDiff = abs((toSquare / 8) - (fromSquare / 8))
+    if (!((fileDiff == 1 && rankDiff == 2) || (fileDiff == 2 && rankDiff == 1))) return null
+    return if (rankDiff == 2) Offset(from.x, to.y) else Offset(to.x, from.y)
+}
 
 private fun DrawScope.drawPieceGlyph(
     piece: Char,
@@ -141,6 +155,7 @@ fun ChessBoardView(
     lastMoveLabel: String? = null,
     bestMoveUci: String? = null,
     interactive: Boolean = true,
+    frameless: Boolean = false,
     onSquareTap: (Int) -> Unit = {},
 ) {
     val colors = CDTheme.colors
@@ -165,20 +180,25 @@ fun ChessBoardView(
         }
     }
 
-    Box(
-        modifier = modifier
+    val containerModifier = if (frameless) {
+        modifier
+    } else {
+        modifier
             .clip(shape)
             .background(colors.boardFrame)
             .border(1.5.dp, colors.boardFrameText, shape)
+    }
+    Box(
+        modifier = containerModifier
             .semantics { contentDescription = "Chess board" }
-            .pointerInput(flipped, interactive) {
+            .pointerInput(flipped, interactive, frameless) {
                 if (!interactive) return@pointerInput
                 detectTapGestures { offset ->
                     val side = minOf(size.width, size.height).toFloat()
                     if (side <= 0f) return@detectTapGestures
                     val ox = (size.width - side) / 2f
                     val oy = (size.height - side) / 2f
-                    val margin = side * FRAME_FRACTION
+                    val margin = if (frameless) 0f else side * FRAME_FRACTION
                     val cell = (side - margin * 2f) / 8f
                     if (cell <= 0f) return@detectTapGestures
                     val col = floor((offset.x - ox - margin) / cell).toInt()
@@ -193,7 +213,7 @@ fun ChessBoardView(
             val side = minOf(size.width, size.height)
             val originX = (size.width - side) / 2f
             val originY = (size.height - side) / 2f
-            val margin = side * FRAME_FRACTION
+            val margin = if (frameless) 0f else side * FRAME_FRACTION
             val cell = (side - margin * 2f) / 8f
             val gridX = originX + margin
             val gridY = originY + margin
@@ -211,49 +231,88 @@ fun ChessBoardView(
                 }
             }
 
-            // Frame coordinates (A-H top/bottom, 1-8 left/right).
-            val coordinateStyle = TextStyle(
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = (margin * 0.60f).toSp(),
-            )
-            for (col in 0..7) {
-                val file = if (flipped) 7 - col else col
-                val layout = textMeasurer.measure(('A' + file).toString(), style = coordinateStyle)
-                val x = gridX + (col + 0.5f) * cell - layout.size.width / 2f
-                drawText(
-                    textLayoutResult = layout,
-                    color = colors.boardFrameText,
-                    topLeft = Offset(x, gridY - margin * 0.5f - layout.size.height / 2f),
+            if (frameless) {
+                // Coordinates sit inside the squares: ranks at the top-left of the
+                // left file, files at the bottom-right of the bottom row.
+                val innerPadding = cell * 0.075f
+                val insideStyle = TextStyle(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (cell * 0.19f).toSp(),
                 )
-                drawText(
-                    textLayoutResult = layout,
+                for (row in 0..7) {
+                    val square = squareAtView(0, row, flipped)
+                    val rank = if (flipped) row + 1 else 8 - row
+                    val layout = textMeasurer.measure(rank.toString(), style = insideStyle)
+                    val ink = if (isLightSquare(square)) colors.boardDark else colors.boardLight
+                    drawText(
+                        textLayoutResult = layout,
+                        color = ink.copy(alpha = 0.86f),
+                        topLeft = Offset(
+                            gridX + innerPadding,
+                            gridY + row * cell + innerPadding,
+                        ),
+                    )
+                }
+                for (col in 0..7) {
+                    val square = squareAtView(col, 7, flipped)
+                    val file = if (flipped) 7 - col else col
+                    val layout = textMeasurer.measure(('A' + file).toString(), style = insideStyle)
+                    val ink = if (isLightSquare(square)) colors.boardDark else colors.boardLight
+                    drawText(
+                        textLayoutResult = layout,
+                        color = ink.copy(alpha = 0.86f),
+                        topLeft = Offset(
+                            gridX + (col + 1) * cell - innerPadding - layout.size.width,
+                            gridY + 7 * cell + cell - innerPadding - layout.size.height,
+                        ),
+                    )
+                }
+            } else {
+                // Frame coordinates (A-H top/bottom, 1-8 left/right).
+                val coordinateStyle = TextStyle(
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (margin * 0.60f).toSp(),
+                )
+                for (col in 0..7) {
+                    val file = if (flipped) 7 - col else col
+                    val layout = textMeasurer.measure(('A' + file).toString(), style = coordinateStyle)
+                    val x = gridX + (col + 0.5f) * cell - layout.size.width / 2f
+                    drawText(
+                        textLayoutResult = layout,
+                        color = colors.boardFrameText,
+                        topLeft = Offset(x, gridY - margin * 0.5f - layout.size.height / 2f),
+                    )
+                    drawText(
+                        textLayoutResult = layout,
+                        color = colors.boardFrameText,
+                        topLeft = Offset(x, gridY + gridSize + margin * 0.5f - layout.size.height / 2f),
+                    )
+                }
+                for (row in 0..7) {
+                    val rank = if (flipped) row + 1 else 8 - row
+                    val layout = textMeasurer.measure(rank.toString(), style = coordinateStyle)
+                    val y = gridY + (row + 0.5f) * cell - layout.size.height / 2f
+                    drawText(
+                        textLayoutResult = layout,
+                        color = colors.boardFrameText,
+                        topLeft = Offset(gridX - margin * 0.5f - layout.size.width / 2f, y),
+                    )
+                    drawText(
+                        textLayoutResult = layout,
+                        color = colors.boardFrameText,
+                        topLeft = Offset(gridX + gridSize + margin * 0.5f - layout.size.width / 2f, y),
+                    )
+                }
+                // Thin border around the 8x8 grid.
+                drawRect(
                     color = colors.boardFrameText,
-                    topLeft = Offset(x, gridY + gridSize + margin * 0.5f - layout.size.height / 2f),
+                    topLeft = Offset(gridX, gridY),
+                    size = Size(gridSize, gridSize),
+                    style = Stroke(width = cell * 0.045f),
                 )
             }
-            for (row in 0..7) {
-                val rank = if (flipped) row + 1 else 8 - row
-                val layout = textMeasurer.measure(rank.toString(), style = coordinateStyle)
-                val y = gridY + (row + 0.5f) * cell - layout.size.height / 2f
-                drawText(
-                    textLayoutResult = layout,
-                    color = colors.boardFrameText,
-                    topLeft = Offset(gridX - margin * 0.5f - layout.size.width / 2f, y),
-                )
-                drawText(
-                    textLayoutResult = layout,
-                    color = colors.boardFrameText,
-                    topLeft = Offset(gridX + gridSize + margin * 0.5f - layout.size.width / 2f, y),
-                )
-            }
-            // Thin border around the 8x8 grid.
-            drawRect(
-                color = colors.boardFrameText,
-                topLeft = Offset(gridX, gridY),
-                size = Size(gridSize, gridSize),
-                style = Stroke(width = cell * 0.045f),
-            )
 
             // Last move highlight, tinted by the move classification when known.
             val lastFrom = lastMoveUci?.take(2)?.let(::parseSquare)
@@ -334,7 +393,7 @@ fun ChessBoardView(
             val pieceStyle = TextStyle(
                 fontFamily = FontFamily.Default,
                 fontWeight = FontWeight.Normal,
-                fontSize = (cell * 0.72f).toSp(),
+                fontSize = (cell * if (frameless) 1.05f else 0.82f).toSp(),
             )
             val animProgress = moveAnim.value
             val animating = animProgress < 1f && lastFrom != null && lastTo != null
@@ -372,10 +431,31 @@ fun ChessBoardView(
                 if (movedPiece != '.') {
                     val from = squareCenter(lastFrom, flipped, gridX, gridY, cell)
                     val to = squareCenter(lastTo, flipped, gridX, gridY, cell)
-                    val center = Offset(
-                        from.x + (to.x - from.x) * animProgress,
-                        from.y + (to.y - from.y) * animProgress,
-                    )
+                    val elbow = if (movedPiece.uppercaseChar() == 'N') {
+                        knightElbow(from, to, lastFrom, lastTo)
+                    } else {
+                        null
+                    }
+                    val center = if (elbow != null) {
+                        if (animProgress < 0.5f) {
+                            val t = animProgress / 0.5f
+                            Offset(
+                                from.x + (elbow.x - from.x) * t,
+                                from.y + (elbow.y - from.y) * t,
+                            )
+                        } else {
+                            val t = (animProgress - 0.5f) / 0.5f
+                            Offset(
+                                elbow.x + (to.x - elbow.x) * t,
+                                elbow.y + (to.y - elbow.y) * t,
+                            )
+                        }
+                    } else {
+                        Offset(
+                            from.x + (to.x - from.x) * animProgress,
+                            from.y + (to.y - from.y) * animProgress,
+                        )
+                    }
                     drawCircle(
                         color = Color(0x22000000),
                         radius = cell * 0.30f,
@@ -411,31 +491,79 @@ fun ChessBoardView(
                     gridX + (viewCol(arrowTo, flipped) + 0.5f) * cell,
                     gridY + (viewRow(arrowTo, flipped) + 0.5f) * cell,
                 )
-                val dx = end.x - start.x
-                val dy = end.y - start.y
-                val length = hypot(dx, dy)
-                if (length > 1f) {
-                    val ux = dx / length
-                    val uy = dy / length
-                    val px = -uy
-                    val py = ux
-                    val shaftHalf = cell * 0.085f
-                    val headHalf = cell * 0.27f
-                    val headLength = cell * 0.42f
-                    val tail = Offset(start.x + ux * cell * 0.04f, start.y + uy * cell * 0.04f)
-                    val tip = Offset(end.x - ux * cell * 0.02f, end.y - uy * cell * 0.02f)
-                    val base = Offset(tip.x - ux * headLength, tip.y - uy * headLength)
-                    val arrow = Path().apply {
-                        moveTo(tail.x + px * shaftHalf, tail.y + py * shaftHalf)
-                        lineTo(base.x + px * shaftHalf, base.y + py * shaftHalf)
-                        lineTo(base.x + px * headHalf, base.y + py * headHalf)
-                        lineTo(tip.x, tip.y)
-                        lineTo(base.x - px * headHalf, base.y - py * headHalf)
-                        lineTo(base.x - px * shaftHalf, base.y - py * shaftHalf)
-                        lineTo(tail.x - px * shaftHalf, tail.y - py * shaftHalf)
-                        close()
+                val elbow = knightElbow(start, end, arrowFrom, arrowTo)
+                val arrowColor = colors.boardArrow.copy(alpha = 0.84f)
+                if (elbow != null) {
+                    // Knight moves use a bent L-shaped arrow instead of a straight diagonal.
+                    val legDx = end.x - elbow.x
+                    val legDy = end.y - elbow.y
+                    val legLength = hypot(legDx, legDy)
+                    val firstDx = elbow.x - start.x
+                    val firstDy = elbow.y - start.y
+                    val firstLength = hypot(firstDx, firstDy)
+                    if (legLength > 1f && firstLength > 1f) {
+                        val ux = legDx / legLength
+                        val uy = legDy / legLength
+                        val px = -uy
+                        val py = ux
+                        val shaftHalf = cell * 0.085f
+                        val headHalf = cell * 0.27f
+                        val headLength = cell * 0.42f
+                        val tail = Offset(
+                            start.x + (firstDx / firstLength) * cell * 0.04f,
+                            start.y + (firstDy / firstLength) * cell * 0.04f,
+                        )
+                        val tip = Offset(end.x - ux * cell * 0.02f, end.y - uy * cell * 0.02f)
+                        val base = Offset(tip.x - ux * headLength, tip.y - uy * headLength)
+                        val shaft = Path().apply {
+                            moveTo(tail.x, tail.y)
+                            lineTo(elbow.x, elbow.y)
+                            lineTo(base.x, base.y)
+                        }
+                        drawPath(
+                            path = shaft,
+                            color = arrowColor,
+                            style = Stroke(
+                                width = shaftHalf * 2f,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                            ),
+                        )
+                        val head = Path().apply {
+                            moveTo(base.x + px * headHalf, base.y + py * headHalf)
+                            lineTo(tip.x, tip.y)
+                            lineTo(base.x - px * headHalf, base.y - py * headHalf)
+                            close()
+                        }
+                        drawPath(head, arrowColor)
                     }
-                    drawPath(arrow, colors.boardArrow.copy(alpha = 0.84f))
+                } else {
+                    val dx = end.x - start.x
+                    val dy = end.y - start.y
+                    val length = hypot(dx, dy)
+                    if (length > 1f) {
+                        val ux = dx / length
+                        val uy = dy / length
+                        val px = -uy
+                        val py = ux
+                        val shaftHalf = cell * 0.085f
+                        val headHalf = cell * 0.27f
+                        val headLength = cell * 0.42f
+                        val tail = Offset(start.x + ux * cell * 0.04f, start.y + uy * cell * 0.04f)
+                        val tip = Offset(end.x - ux * cell * 0.02f, end.y - uy * cell * 0.02f)
+                        val base = Offset(tip.x - ux * headLength, tip.y - uy * headLength)
+                        val arrow = Path().apply {
+                            moveTo(tail.x + px * shaftHalf, tail.y + py * shaftHalf)
+                            lineTo(base.x + px * shaftHalf, base.y + py * shaftHalf)
+                            lineTo(base.x + px * headHalf, base.y + py * headHalf)
+                            lineTo(tip.x, tip.y)
+                            lineTo(base.x - px * headHalf, base.y - py * headHalf)
+                            lineTo(base.x - px * shaftHalf, base.y - py * shaftHalf)
+                            lineTo(tail.x - px * shaftHalf, tail.y - py * shaftHalf)
+                            close()
+                        }
+                        drawPath(arrow, arrowColor)
+                    }
                 }
             }
 
@@ -475,12 +603,22 @@ fun EvalBar(
 ) {
     val colors = CDTheme.colors
     val shape = RoundedCornerShape(50)
-    val fraction = winWhite.coerceIn(0.0, 1.0).toFloat()
+    val target = winWhite.coerceIn(0.0, 1.0).toFloat()
+    val fraction by animateFloatAsState(
+        targetValue = target,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "evalBarFraction",
+    )
+    val whitePct = (target * 100f).roundToInt()
     Box(
         modifier = modifier
             .clip(shape)
             .background(colors.evalBarDark)
             .border(1.dp, colors.border, shape)
+            .semantics {
+                contentDescription = "Evaluation bar"
+                stateDescription = "White $whitePct percent, Black ${100 - whitePct} percent"
+            }
     ) {
         Box(
             modifier = Modifier
@@ -489,6 +627,24 @@ fun EvalBar(
                 .align(if (flipped) Alignment.TopCenter else Alignment.BottomCenter)
                 .background(colors.evalBarLight)
         )
+        // Halfway marker so the bar is easy to read at a glance.
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(colors.muted.copy(alpha = 0.45f))
+        )
+        // Moving boundary line between the white and black portions.
+        Canvas(Modifier.fillMaxSize()) {
+            val y = if (flipped) size.height * fraction else size.height * (1f - fraction)
+            drawLine(
+                color = colors.text.copy(alpha = 0.9f),
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 2.dp.toPx(),
+            )
+        }
     }
 }
 
@@ -504,10 +660,11 @@ fun BoardWithEvalBar(
     lastMoveLabel: String? = null,
     bestMoveUci: String? = null,
     interactive: Boolean = true,
+    frameless: Boolean = false,
     onSquareTap: (Int) -> Unit = {},
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val barWidth = 10.dp
+        val barWidth = 14.dp
         val gap = 10.dp
         val boardSize = maxWidth - barWidth - gap
         Row(modifier = Modifier.size(width = maxWidth, height = boardSize)) {

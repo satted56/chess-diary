@@ -16,6 +16,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.roundToInt
 
 /**
  * Pixel-style haptics for the analysis loading screen.
@@ -31,6 +32,7 @@ import kotlinx.coroutines.sync.withLock
 class HapticManager(
     context: Context,
     private val isInAppEnabled: () -> Boolean,
+    private val vibrationScale: () -> Float = { 1f },
 ) {
     private val appContext = context.applicationContext
 
@@ -145,6 +147,15 @@ class HapticManager(
         }
     }
 
+    /** Softer Pixel tick for secondary sliders such as sound and vibration. */
+    fun softSliderTick() {
+        scope.launch {
+            mutex.withLock {
+                if (canVibrate()) playSoftSliderTick()
+            }
+        }
+    }
+
     fun release() {
         analysisActive = false
         stopHeartbeat()
@@ -187,6 +198,7 @@ class HapticManager(
         val v = vibrator ?: return false
         if (!v.hasVibrator()) return false
         if (!isInAppEnabled()) return false
+        if (vibrationScale().coerceIn(0f, 1f) <= 0f) return false
         if (!systemTouchFeedbackEnabled()) return false
         return true
     }
@@ -244,6 +256,22 @@ class HapticManager(
         fallbackTick(SLIDER_TICK_AMPLITUDE, FALLBACK_TICK_MS)
     }
 
+    private suspend fun playSoftSliderTick() {
+        val primitive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+        } else {
+            VibrationEffect.Composition.PRIMITIVE_TICK
+        }
+        val effect = compositionOrNull(
+            PrimitiveStep(primitive, SOFT_SLIDER_TICK_AMPLITUDE, 0),
+        )
+        if (effect != null) {
+            vibrate(effect)
+            return
+        }
+        fallbackTick(SOFT_SLIDER_TICK_AMPLITUDE, FALLBACK_TICK_MS)
+    }
+
     private suspend fun playSuccess() {
         val effect = compositionOrNull(
             PrimitiveStep(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, SUCCESS_RISE_AMPLITUDE, 0),
@@ -284,11 +312,13 @@ class HapticManager(
             if (!v.areAllPrimitivesSupported(*ids)) return null
         }
         return runCatching {
+            val scale = vibrationScale().coerceIn(0f, 1f)
             val composition = VibrationEffect.startComposition()
             steps.forEach {
+                val scaled = (it.amplitude * scale).roundToInt().coerceIn(1, 255)
                 composition.addPrimitive(
                     it.primitive,
-                    (it.amplitude / 255f).coerceIn(0f, 1f),
+                    (scaled / 255f).coerceIn(0f, 1f),
                     it.delayMs,
                 )
             }
@@ -298,10 +328,12 @@ class HapticManager(
 
     /** Predefined tick on API 29+, otherwise a very short one-shot pulse. */
     private fun fallbackTick(amplitude: Int, durationMs: Long = FALLBACK_TICK_MS) {
-        val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val scale = vibrationScale().coerceIn(0f, 1f)
+        val scaled = (amplitude * scale).roundToInt().coerceIn(1, 255)
+        val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && scale >= 1f) {
             VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
         } else {
-            VibrationEffect.createOneShot(durationMs, amplitude.coerceIn(1, 255))
+            VibrationEffect.createOneShot(durationMs, scaled)
         }
         vibrate(effect)
     }
@@ -323,6 +355,7 @@ class HapticManager(
 
         // --- slider ---
         const val SLIDER_TICK_AMPLITUDE = 70
+        const val SOFT_SLIDER_TICK_AMPLITUDE = 35
 
         // --- finished ---
         const val SUCCESS_RISE_AMPLITUDE = 70
