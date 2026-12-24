@@ -1298,7 +1298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val KEY_SOUND = "sound_enabled"
         private const val KEY_ENGINE_DEPTH = "engine_depth"
         private const val KEY_BOARD_SKIN = "board_skin_id"
-        private const val DEFAULT_BOARD_SKIN = "classic"
+        private const val DEFAULT_BOARD_SKIN = "forest"
         private const val KEY_BOARD_ENGINE_ELO = "board_engine_elo"
         private const val KEY_BOARD_CLOCK_TIME_CONTROL = "board_clock_time_control"
         private const val KEY_BOARD_CLOCK_CUSTOM_MINUTES = "board_clock_custom_minutes"

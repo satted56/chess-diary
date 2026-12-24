@@ -82,7 +82,7 @@ object BoardSkins {
     fun byId(id: String?): BoardSkin = all.firstOrNull { it.id == id } ?: classic
 }
 
-val LocalBoardSkin = staticCompositionLocalOf { BoardSkins.classic }
+val LocalBoardSkin = staticCompositionLocalOf { BoardSkins.forest }
 
 private val assetBitmapCache = ConcurrentHashMap<String, ImageBitmap>()
 
