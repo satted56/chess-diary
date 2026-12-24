@@ -1,6 +1,5 @@
 package com.chessdiary.app.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -69,8 +67,6 @@ import com.chessdiary.app.analysis.SIDE_WHITE
 import com.chessdiary.app.data.db.SavedGameEntity
 import com.chessdiary.app.ui.components.BoardWithEvalBar
 import com.chessdiary.app.ui.components.CircleIconButton
-import com.chessdiary.app.ui.components.CoachAvatar
-import com.chessdiary.app.ui.components.LabelIcon
 import com.chessdiary.app.ui.components.MinimalTopBar
 import com.chessdiary.app.ui.components.OutlineCard
 import com.chessdiary.app.ui.components.PillButton
@@ -423,65 +419,58 @@ private fun CoachBubble(
 ) {
     val colors = CDTheme.colors
     val bubbleShape = RoundedCornerShape(18.dp)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(bubbleShape)
+            .background(colors.surface)
+            .border(1.dp, colors.border, bubbleShape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        CoachAvatar(size = 64.dp)
-        Spacer(Modifier.width(6.dp))
-        Canvas(
-            modifier = Modifier
-                .padding(top = 20.dp)
-                .size(width = 10.dp, height = 16.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val w = size.width
-            val h = size.height
-            val tail = Path().apply {
-                moveTo(w, 0f)
-                lineTo(0f, h * 0.5f)
-                lineTo(w, h)
-                close()
-            }
-            drawPath(tail, color = colors.surface)
-            drawPath(
-                tail,
-                color = colors.border,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
-            )
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .clip(bubbleShape)
-                .background(colors.surface)
-                .border(1.dp, colors.border, bubbleShape)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LabelIcon(label = label, size = 28.dp)
-                Spacer(Modifier.width(9.dp))
-                Text(
-                    text = explanation.title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.text,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+            if (label != null) {
+                LabelPill(label = label)
                 Spacer(Modifier.width(8.dp))
-                EvalChip(text = evalText)
             }
-            Spacer(Modifier.height(8.dp))
             Text(
-                text = explanation.short,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.text.copy(alpha = 0.86f),
+                text = explanation.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.width(8.dp))
+            EvalChip(text = evalText)
         }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = explanation.short,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.text.copy(alpha = 0.86f),
+        )
     }
+}
+
+@Composable
+private fun LabelPill(label: String) {
+    val colors = CDTheme.colors
+    val normalized = MoveLabel.normalize(label)
+    val color = colors.labelColor(normalized)
+    val shape = RoundedCornerShape(50)
+    Text(
+        text = normalized,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = color,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(shape)
+            .background(color.copy(alpha = 0.13f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
 }
 
 @Composable
@@ -575,20 +564,16 @@ private fun MoveChip(
     onClick: () -> Unit,
 ) {
     val colors = CDTheme.colors
-    val shape = RoundedCornerShape(50)
-    Row(
+    val shape = RoundedCornerShape(14.dp)
+    Column(
         modifier = Modifier
             .clip(shape)
             .background(if (selected) colors.surfaceMuted else colors.surface)
             .border(1.dp, if (selected) colors.primary.copy(alpha = 0.45f) else colors.border, shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (label != null) {
-            LabelIcon(label = label, size = 18.dp)
-            Spacer(Modifier.width(5.dp))
-        }
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium.copy(
@@ -597,6 +582,14 @@ private fun MoveChip(
             color = colors.text,
             maxLines = 1,
         )
+        if (label != null) {
+            Text(
+                text = MoveLabel.normalize(label),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                color = colors.labelColor(label),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -608,8 +601,10 @@ private fun ExplainCard(
     val colors = CDTheme.colors
     OutlineCard(contentPadding = PaddingValues(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LabelIcon(label = label, size = 22.dp)
-            Spacer(Modifier.width(8.dp))
+            if (label != null) {
+                LabelPill(label = label)
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
                 text = "COACH EXPLANATION",
                 style = MaterialTheme.typography.labelSmall.copy(

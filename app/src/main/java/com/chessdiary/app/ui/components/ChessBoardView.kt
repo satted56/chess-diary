@@ -914,22 +914,6 @@ fun ChessBoardView(
                 }
             }
 
-            // Custom move-label icon on the destination square.
-            val badgeLabel = lastMoveLabel?.let(MoveLabel::normalize)
-            if (badgeLabel != null && lastTo != null) {
-                val cx = gridX + (viewCol(lastTo, flipped) + 1f) * cell - cell * 0.06f
-                val cy = gridY + viewRow(lastTo, flipped) * cell + cell * 0.06f
-                val r = cell * 0.20f
-                val badgeColor = colors.labelHighlight(badgeLabel)
-                drawCircle(color = Color.White, radius = r + cell * 0.035f, center = Offset(cx, cy))
-                drawCircle(color = badgeColor, radius = r, center = Offset(cx, cy))
-                drawLabelGlyph(
-                    label = badgeLabel,
-                    center = Offset(cx, cy),
-                    radius = r * 0.62f,
-                    color = Color.White,
-                )
-            }
         }
     }
 }

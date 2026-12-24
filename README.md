@@ -15,8 +15,8 @@ Grab the latest APK from the **[Releases page](https://github.com/satted56/chess
 - Paste a PGN and choose whether to review from White's or Black's perspective.
 - Play moves on an interactive board, then analyse that game.
 - Review saved games in a coach-style layout:
-  - speech bubble with a custom coach avatar, varied explanations and eval chip,
-  - full-width board with a thin eval bar, last-move highlight and custom label icon,
+  - coach speech bubble with varied explanations and eval chip,
+  - full-width board with a thin eval bar and last-move highlight,
   - horizontal tappable move strip with prev/next arrows,
   - Explain (longer reasoning + engine line), Best (best-move arrow) and Next controls,
   - coach labels: `Book` / `Best` / `Excellent` / `Good` / `Inaccuracy` / `Mistake` / `Blunder`,
