@@ -5,7 +5,6 @@ import com.chessdiary.app.analysis.AnalysisResult
 import com.chessdiary.app.analysis.ChessBoard
 import com.chessdiary.app.analysis.MoveAnalysis
 import com.chessdiary.app.analysis.MoveLabel
-import com.chessdiary.app.analysis.MoveScore
 import com.chessdiary.app.analysis.PgnBuilder
 import com.chessdiary.app.analysis.PgnParser
 import com.chessdiary.app.analysis.ReviewFrame
@@ -146,101 +145,6 @@ class AnalysisLogicTest {
         // Black's win chance dropped from 50% to ~31%, a blunder.
         assertEquals(MoveLabel.BLUNDER, blunder.label)
         assertTrue(blunder.winDrop >= 15.0)
-    }
-
-    @Test
-    fun detectsPieceSacrificeAsBrilliant() {
-        val board = ChessBoard.fromFen("6k1/7p/8/8/8/3B4/8/4K3 w - - 0 1")
-        val sacrifice = board.legalMoves().first { it.uci() == "d3h7" }
-        assertTrue(
-            AnalysisLogic.isBrilliantMove(
-                before = board,
-                move = sacrifice,
-                playedBest = true,
-                winDrop = 0.0,
-                moverWinAfter = 75.0,
-            )
-        )
-        assertTrue(
-            !AnalysisLogic.isBrilliantMove(board, sacrifice, playedBest = false, winDrop = 2.5, moverWinAfter = 75.0)
-        )
-        assertTrue(
-            AnalysisLogic.isBrilliantMove(board, sacrifice, playedBest = false, winDrop = 1.5, moverWinAfter = 75.0)
-        )
-        assertTrue(
-            !AnalysisLogic.isBrilliantMove(board, sacrifice, playedBest = true, winDrop = 0.0, moverWinAfter = 30.0)
-        )
-        assertTrue(
-            !AnalysisLogic.isBrilliantMove(
-                board,
-                sacrifice,
-                playedBest = true,
-                winDrop = 0.0,
-                moverWinAfter = 75.0,
-                moverWinBefore = 95.0,
-            )
-        )
-        val quiet = board.legalMoves().first { it.uci() == "e1f1" }
-        assertTrue(!AnalysisLogic.isBrilliantMove(board, quiet, playedBest = true, winDrop = 0.0, moverWinAfter = 75.0))
-    }
-
-    @Test
-    fun detectsGreatAndMissMoves() {
-        val best = MoveScore(
-            playedBest = true,
-            label = MoveLabel.BEST,
-            winDrop = 0.0,
-            accuracy = 100.0,
-            winBeforeMover = 35.0,
-            winAfterMover = 55.0,
-        )
-        assertTrue(AnalysisLogic.isGreatMove(best, 35.0, 55.0))
-
-        val equalToWinning = best.copy(winBeforeMover = 60.0, winAfterMover = 72.0)
-        assertTrue(AnalysisLogic.isGreatMove(equalToWinning, 60.0, 72.0))
-
-        val ordinaryBest = best.copy(winBeforeMover = 55.0, winAfterMover = 56.0)
-        assertTrue(!AnalysisLogic.isGreatMove(ordinaryBest, 55.0, 56.0))
-
-        val mistake = MoveScore(
-            playedBest = false,
-            label = MoveLabel.MISTAKE,
-            winDrop = 15.0,
-            accuracy = 60.0,
-            winBeforeMover = 80.0,
-            winAfterMover = 65.0,
-        )
-        assertTrue(AnalysisLogic.isMissMove(mistake, 80.0, 65.0))
-        assertTrue(!AnalysisLogic.isMissMove(mistake, 50.0, 35.0))
-    }
-
-    @Test
-    fun brilliantLabelIsCountedInSummary() {
-        assertTrue(MoveLabel.ALL.contains(MoveLabel.BRILLIANT))
-        val moves = listOf(
-            move(1, 1, SIDE_WHITE, "Nxf7", MoveLabel.BRILLIANT, 100.0, 0.0),
-            move(2, 1, SIDE_BLACK, "Kxf7", MoveLabel.GOOD, 95.0, 0.0),
-        )
-        val result = AnalysisResult(
-            id = "brilliant-test",
-            source = "PGN",
-            title = "Brilliant Test",
-            whiteName = "White",
-            blackName = "Black",
-            result = "*",
-            playedAt = 0,
-            pgn = "",
-            perspective = SIDE_WHITE,
-            depth = 12,
-            frames = listOf(ReviewFrame(0, ChessBoard.START_FEN, null, "0.00", 50.0, null)),
-            moves = moves,
-            createdAt = 0,
-        )
-        val white = AnalysisLogic.summaryFor(result, SIDE_WHITE)
-        assertEquals(1, white.labelCounts[MoveLabel.BRILLIANT])
-        assertEquals(0, white.labelCounts[MoveLabel.BEST])
-        val black = AnalysisLogic.summaryFor(result, SIDE_BLACK)
-        assertEquals(1, black.labelCounts[MoveLabel.GOOD])
     }
 
     @Test

@@ -15,6 +15,7 @@ import com.chessdiary.app.analysis.BoardOutcome
 import com.chessdiary.app.analysis.ChessBoard
 import com.chessdiary.app.analysis.ChessMove
 import com.chessdiary.app.analysis.GameAnalyzer
+import com.chessdiary.app.analysis.OpeningBook
 import com.chessdiary.app.analysis.PgnBuilder
 import com.chessdiary.app.analysis.PgnParser
 import com.chessdiary.app.analysis.SIDE_BLACK
@@ -147,7 +148,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val engineDispatcher = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "chess-diary-stockfish").apply { isDaemon = true }
     }.asCoroutineDispatcher()
-    private val analyzer = GameAnalyzer(engine)
+    private val openingBook = OpeningBook.cachedOrNull {
+        application.assets.open(OpeningBook.assetName)
+    }
+    private val analyzer = GameAnalyzer(engine, openingBook)
     private val chessComClient = ChessComClient()
     private val moveFeedback = MoveFeedback(application)
     private val haptics = HapticManager(application, { _hapticsEnabled.value })

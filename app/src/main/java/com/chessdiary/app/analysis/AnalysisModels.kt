@@ -10,28 +10,24 @@ const val SIDE_BLACK = "black"
 fun otherSide(side: String): String = if (side == SIDE_WHITE) SIDE_BLACK else SIDE_WHITE
 
 object MoveLabel {
-    const val BRILLIANT = "Brilliant"
-    const val GREAT = "Great"
+    const val BOOK = "Book"
     const val BEST = "Best"
     const val EXCELLENT = "Excellent"
     const val GOOD = "Good"
     const val INACCURACY = "Inaccuracy"
     const val MISTAKE = "Mistake"
-    const val MISS = "Miss"
     const val BLUNDER = "Blunder"
 
-    val ALL = listOf(
-        BRILLIANT,
-        GREAT,
-        BEST,
-        EXCELLENT,
-        GOOD,
-        INACCURACY,
-        MISTAKE,
-        MISS,
-        BLUNDER,
-    )
-    val ERRORS = setOf(INACCURACY, MISTAKE, MISS, BLUNDER)
+    val ALL = listOf(BOOK, BEST, EXCELLENT, GOOD, INACCURACY, MISTAKE, BLUNDER)
+    val ERRORS = setOf(INACCURACY, MISTAKE, BLUNDER)
+
+    /** Maps labels saved by older app versions onto the current label set. */
+    fun normalize(label: String): String = when (label) {
+        BOOK, BEST, EXCELLENT, GOOD, INACCURACY, MISTAKE, BLUNDER -> label
+        "Brilliant", "Great" -> BEST
+        "Miss" -> MISTAKE
+        else -> GOOD
+    }
 }
 
 data class AnalysisRequest(
@@ -63,6 +59,8 @@ data class MoveAnalysis(
     val evalText: String,
     val bestWasUci: String? = null,
     val bestWasSan: String? = null,
+    val openingName: String? = null,
+    val openingEco: String? = null,
 )
 
 @Serializable
@@ -73,6 +71,7 @@ data class ReviewFrame(
     val evalText: String,
     val winWhite: Double,
     val bestMoveUci: String? = null,
+    val bestLineSan: List<String> = emptyList(),
 )
 
 @Serializable
@@ -117,5 +116,12 @@ object AnalysisCodec {
 
     fun encode(result: AnalysisResult): String = json.encodeToString(result)
 
-    fun decode(text: String): AnalysisResult = json.decodeFromString(text)
+    fun decode(text: String): AnalysisResult {
+        val decoded = json.decodeFromString<AnalysisResult>(text)
+        val normalized = decoded.moves.map { move ->
+            val fixedLabel = MoveLabel.normalize(move.label)
+            if (fixedLabel == move.label) move else move.copy(label = fixedLabel)
+        }
+        return if (normalized == decoded.moves) decoded else decoded.copy(moves = normalized)
+    }
 }

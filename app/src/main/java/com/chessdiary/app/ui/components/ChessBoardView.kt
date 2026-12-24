@@ -110,19 +110,6 @@ private fun squareAtView(col: Int, row: Int, flipped: Boolean): Int {
     return rank * 8 + file
 }
 
-private fun labelBadgeText(label: String): String? = when (label) {
-    MoveLabel.BRILLIANT -> "!!"
-    MoveLabel.GREAT -> "!"
-    MoveLabel.BEST -> "★"
-    MoveLabel.EXCELLENT -> "✓✓"
-    MoveLabel.GOOD -> "✓"
-    MoveLabel.INACCURACY -> "?!"
-    MoveLabel.MISTAKE -> "?"
-    MoveLabel.MISS -> "×"
-    MoveLabel.BLUNDER -> "??"
-    else -> null
-}
-
 /** Whether the piece on [square] belongs to the side whose turn it is. */
 private fun isOwnPiece(board: ChessBoard, square: Int): Boolean {
     val piece = board.pieceAt(square)
@@ -927,28 +914,20 @@ fun ChessBoardView(
                 }
             }
 
-            // Classification badge (!!, ★, ✓, ?!, ?, ??) on the destination square.
-            val badgeText = lastMoveLabel?.let(::labelBadgeText)
-            if (badgeText != null && lastTo != null) {
+            // Custom move-label icon on the destination square.
+            val badgeLabel = lastMoveLabel?.let(MoveLabel::normalize)
+            if (badgeLabel != null && lastTo != null) {
                 val cx = gridX + (viewCol(lastTo, flipped) + 1f) * cell - cell * 0.06f
                 val cy = gridY + viewRow(lastTo, flipped) * cell + cell * 0.06f
                 val r = cell * 0.20f
-                val badgeColor = colors.labelHighlight(lastMoveLabel)
+                val badgeColor = colors.labelHighlight(badgeLabel)
                 drawCircle(color = Color.White, radius = r + cell * 0.035f, center = Offset(cx, cy))
                 drawCircle(color = badgeColor, radius = r, center = Offset(cx, cy))
-                val badgeStyle = TextStyle(
-                    fontFamily = FontFamily.Default,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (if (badgeText.length > 1) cell * 0.21f else cell * 0.27f).toSp(),
-                )
-                val badgeLayout = cachedTextLayout(textLayoutCache, textMeasurer, badgeText, badgeStyle)
-                drawText(
-                    textLayoutResult = badgeLayout,
+                drawLabelGlyph(
+                    label = badgeLabel,
+                    center = Offset(cx, cy),
+                    radius = r * 0.62f,
                     color = Color.White,
-                    topLeft = Offset(
-                        cx - badgeLayout.size.width / 2f,
-                        cy - badgeLayout.size.height / 2f,
-                    ),
                 )
             }
         }
@@ -1013,14 +992,15 @@ fun BoardWithEvalBar(
     interactive: Boolean = true,
     frameless: Boolean = false,
     skin: BoardSkin? = null,
+    thinBar: Boolean = false,
     onSquareTap: (Int) -> Unit = {},
     onSquareSelect: (Int) -> Unit = {},
     onSquareDragEnd: ((from: Int, to: Int?) -> Unit) = { _, _ -> },
     shakeSquare: Int? = null,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val barWidth = 14.dp
-        val gap = 10.dp
+        val barWidth = if (thinBar) 9.dp else 14.dp
+        val gap = if (thinBar) 8.dp else 10.dp
         val boardSize = maxWidth - barWidth - gap
         Row(modifier = Modifier.size(width = maxWidth, height = boardSize)) {
             EvalBar(

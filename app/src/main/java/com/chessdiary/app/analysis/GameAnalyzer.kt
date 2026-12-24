@@ -6,7 +6,10 @@ import com.chessdiary.app.engine.UciEngine
  * Move-by-move Stockfish analysis. Mirrors app.py's analyze_game_detailed() but keeps
  * a best-move arrow for every frame and lets the caller classify for either side.
  */
-class GameAnalyzer(private val engine: UciEngine) {
+class GameAnalyzer(
+    private val engine: UciEngine,
+    private val openingBook: OpeningBook? = null,
+) {
 
     fun analyze(
         request: AnalysisRequest,
@@ -29,6 +32,7 @@ class GameAnalyzer(private val engine: UciEngine) {
                 evalText = previous.evalText(),
                 winWhite = previous.winPct(),
                 bestMoveUci = previous.bestMoveUci,
+                bestLineSan = pvToSan(startBoard, previous.pv),
             )
         )
 
@@ -38,24 +42,8 @@ class GameAnalyzer(private val engine: UciEngine) {
             val after = parsedMove.boardAfter
             val evalAfter = evaluate(after, depth)
             val score = AnalysisLogic.assessMove(parsedMove.side, parsedMove.uci, previous, evalAfter)
-            val playedMove = before.legalMoves().firstOrNull {
-                it.uci().equals(parsedMove.uci, ignoreCase = true)
-            }
-            val moverWinBefore = if (parsedMove.side == SIDE_WHITE) {
-                previous.winPct()
-            } else {
-                100.0 - previous.winPct()
-            }
-            val moverWinAfter = if (parsedMove.side == SIDE_WHITE) {
-                evalAfter.winPct()
-            } else {
-                100.0 - evalAfter.winPct()
-            }
-            val label = if (playedMove != null) {
-                AnalysisLogic.classifyMove(before, playedMove, score, moverWinBefore, moverWinAfter)
-            } else {
-                score.label
-            }
+            val opening = openingBook?.lookup(after)
+            val label = if (opening != null) MoveLabel.BOOK else score.label
             val bestWasSan = AnalysisLogic.bestMoveSan(before, previous.bestMoveUci)
             val ply = index + 1
             val analysis = MoveAnalysis(
@@ -72,6 +60,8 @@ class GameAnalyzer(private val engine: UciEngine) {
                 evalText = evalAfter.evalText(),
                 bestWasUci = previous.bestMoveUci,
                 bestWasSan = bestWasSan,
+                openingName = opening?.name,
+                openingEco = opening?.eco,
             )
             moves.add(analysis)
             frames.add(
@@ -82,6 +72,7 @@ class GameAnalyzer(private val engine: UciEngine) {
                     evalText = evalAfter.evalText(),
                     winWhite = evalAfter.winPct(),
                     bestMoveUci = evalAfter.bestMoveUci,
+                    bestLineSan = pvToSan(after, evalAfter.pv),
                 )
             )
             previous = evalAfter
@@ -113,5 +104,25 @@ class GameAnalyzer(private val engine: UciEngine) {
         AnalysisLogic.terminalWhiteEval(board)?.let { return it }
         val uci = engine.evaluate(board.toFen(), depth)
         return AnalysisLogic.whiteEvalFromUci(uci, whiteToMove = board.sideToMove == 'w')
+    }
+
+    /** Converts a UCI principal variation into SAN on [board], stopping at the first illegal stub. */
+    private fun pvToSan(board: ChessBoard, pv: List<String>): List<String> {
+        var current = board
+        val line = ArrayList<String>(minOf(pv.size, 10))
+        for (raw in pv.take(10)) {
+            val uci = raw.trim().lowercase()
+            if (uci.length < 4) break
+            val from = parseSquare(uci.substring(0, 2)) ?: break
+            val to = parseSquare(uci.substring(2, 4)) ?: break
+            val promotion = uci.getOrNull(4)?.takeIf { it.isLetter() }
+            val move = current.legalMoves().firstOrNull { candidate ->
+                candidate.from == from && candidate.to == to &&
+                    (promotion == null || candidate.promotion?.lowercaseChar() == promotion)
+            } ?: break
+            line.add(current.san(move))
+            current = current.applyMove(move)
+        }
+        return line
     }
 }

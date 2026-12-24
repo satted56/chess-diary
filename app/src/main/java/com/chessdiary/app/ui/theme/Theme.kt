@@ -32,47 +32,39 @@ data class ChessDiaryColors(
     val boardArrow: Color,
     val evalBarLight: Color,
     val evalBarDark: Color,
-    val labelBrilliant: Color,
-    val labelGreat: Color,
+    val labelBook: Color,
     val labelBest: Color,
     val labelExcellent: Color,
     val labelGood: Color,
     val labelInaccuracy: Color,
     val labelMistake: Color,
-    val labelMiss: Color,
     val labelBlunder: Color,
-    val highlightBrilliant: Color,
-    val highlightGreat: Color,
+    val highlightBook: Color,
     val highlightBest: Color,
     val highlightExcellent: Color,
     val highlightGood: Color,
     val highlightInaccuracy: Color,
     val highlightMistake: Color,
-    val highlightMiss: Color,
     val highlightBlunder: Color,
 ) {
-    fun labelColor(label: String): Color = when (label) {
-        MoveLabel.BRILLIANT -> labelBrilliant
-        MoveLabel.GREAT -> labelGreat
+    fun labelColor(label: String): Color = when (MoveLabel.normalize(label)) {
+        MoveLabel.BOOK -> labelBook
         MoveLabel.BEST -> labelBest
         MoveLabel.EXCELLENT -> labelExcellent
         MoveLabel.GOOD -> labelGood
         MoveLabel.INACCURACY -> labelInaccuracy
         MoveLabel.MISTAKE -> labelMistake
-        MoveLabel.MISS -> labelMiss
         MoveLabel.BLUNDER -> labelBlunder
         else -> muted
     }
 
-    fun labelHighlight(label: String): Color = when (label) {
-        MoveLabel.BRILLIANT -> highlightBrilliant
-        MoveLabel.GREAT -> highlightGreat
+    fun labelHighlight(label: String): Color = when (MoveLabel.normalize(label)) {
+        MoveLabel.BOOK -> highlightBook
         MoveLabel.BEST -> highlightBest
         MoveLabel.EXCELLENT -> highlightExcellent
         MoveLabel.GOOD -> highlightGood
         MoveLabel.INACCURACY -> highlightInaccuracy
         MoveLabel.MISTAKE -> highlightMistake
-        MoveLabel.MISS -> highlightMiss
         MoveLabel.BLUNDER -> highlightBlunder
         else -> boardHighlight
     }
@@ -99,23 +91,19 @@ private val LightColors = ChessDiaryColors(
     boardArrow = BoardArrow,
     evalBarLight = EvalBarLight,
     evalBarDark = EvalBarDark,
-    labelBrilliant = LabelBrilliant,
-    labelGreat = LabelGreat,
+    labelBook = LabelBook,
     labelBest = LabelBest,
     labelExcellent = LabelExcellent,
     labelGood = LabelGood,
     labelInaccuracy = LabelInaccuracy,
     labelMistake = LabelMistake,
-    labelMiss = LabelMiss,
     labelBlunder = LabelBlunder,
-    highlightBrilliant = HighlightBrilliant,
-    highlightGreat = HighlightGreat,
+    highlightBook = HighlightBook,
     highlightBest = HighlightBest,
     highlightExcellent = HighlightExcellent,
     highlightGood = HighlightGood,
     highlightInaccuracy = HighlightInaccuracy,
     highlightMistake = HighlightMistake,
-    highlightMiss = HighlightMiss,
     highlightBlunder = HighlightBlunder,
 )
 
@@ -140,23 +128,19 @@ private val DarkColors = ChessDiaryColors(
     boardArrow = BoardArrow,
     evalBarLight = EvalBarLight,
     evalBarDark = EvalBarDark,
-    labelBrilliant = LabelBrilliantDark,
-    labelGreat = LabelGreatDark,
+    labelBook = LabelBookDark,
     labelBest = LabelBestDark,
     labelExcellent = LabelExcellentDark,
     labelGood = LabelGoodDark,
     labelInaccuracy = LabelInaccuracyDark,
     labelMistake = LabelMistakeDark,
-    labelMiss = LabelMissDark,
     labelBlunder = LabelBlunderDark,
-    highlightBrilliant = HighlightBrilliant,
-    highlightGreat = HighlightGreat,
+    highlightBook = HighlightBook,
     highlightBest = HighlightBest,
     highlightExcellent = HighlightExcellent,
     highlightGood = HighlightGood,
     highlightInaccuracy = HighlightInaccuracy,
     highlightMistake = HighlightMistake,
-    highlightMiss = HighlightMiss,
     highlightBlunder = HighlightBlunder,
 )
 

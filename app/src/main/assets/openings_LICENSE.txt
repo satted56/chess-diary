@@ -1,0 +1,7 @@
+Opening data: lichess-org/chess-openings
+Source: https://github.com/lichess-org/chess-openings
+License: CC0 1.0 Universal (Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+This bundled openings.tsv is derived from the repository's a.tsv-e.tsv files,
+covering ECO codes, opening names, and positions keyed by FEN (first 3 fields).

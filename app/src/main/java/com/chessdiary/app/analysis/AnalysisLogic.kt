@@ -10,6 +10,7 @@ data class WhiteEval(
     val mate: Int?,
     val bestMoveUci: String?,
     val depth: Int,
+    val pv: List<String> = emptyList(),
 ) {
     fun winPct(): Double {
         if (mate != null) {
@@ -79,108 +80,6 @@ object AnalysisLogic {
         }
     }
 
-    private fun pieceValue(piece: Char): Int = when (piece.uppercaseChar()) {
-        'P' -> 1
-        'N', 'B' -> 3
-        'R' -> 5
-        'Q' -> 9
-        'K' -> 100
-        else -> 0
-    }
-
-    /**
-     * Chess.com Classification V2 Brilliant move: a best or nearly best good piece
-     * sacrifice that does not leave the mover in a bad position and was not made
-     * from an already completely winning position.
-     */
-    fun isBrilliantMove(
-        before: ChessBoard,
-        move: ChessMove,
-        playedBest: Boolean,
-        winDrop: Double,
-        moverWinAfter: Double,
-        moverWinBefore: Double = 50.0,
-    ): Boolean {
-        if (!playedBest && winDrop > 2.0) return false
-        if (moverWinAfter < 50.0) return false
-        if (moverWinBefore >= 90.0) return false
-        val movedPiece = before.pieceAt(move.from)
-        if (movedPiece.uppercaseChar() == 'K') return false
-        val after = before.applyMove(move)
-        val outcome = after.outcome()
-        if (outcome == BoardOutcome.Checkmate || outcome == BoardOutcome.Stalemate) return false
-        val capturedValue = pieceValue(before.pieceAt(move.to)).let { if (it >= 100) 0 else it }
-        val movedValue = pieceValue(after.pieceAt(move.to))
-        if (movedValue < 3) return false
-
-        var worstNetForMover = Int.MAX_VALUE
-        var opponentCanCapture = false
-        for (capture in after.legalMoves().filter { it.to == move.to }) {
-            val attackerValue = pieceValue(after.pieceAt(capture.from)).let { if (it >= 100) 0 else it }
-            opponentCanCapture = true
-            val afterCapture = after.applyMove(capture)
-            val canRecapture = afterCapture.legalMoves().any { it.to == move.to }
-            val netForMover = capturedValue - movedValue + if (canRecapture) attackerValue else 0
-            if (netForMover < worstNetForMover) worstNetForMover = netForMover
-        }
-        return opponentCanCapture && worstNetForMover <= -2
-    }
-
-    /**
-     * Chess.com Classification V2 Great Move: a critical best move that turns a
-     * losing position into an equal one or an equal position into a winning one.
-     * Thresholds use mover expected points (0-100) and are kept rating-neutral.
-     */
-    fun isGreatMove(
-        score: MoveScore,
-        moverWinBefore: Double,
-        moverWinAfter: Double,
-    ): Boolean {
-        if (!score.playedBest && score.winDrop > 2.0) return false
-        val losingToEqual = moverWinBefore < 40.0 && moverWinAfter >= 45.0
-        val equalToWinning = moverWinBefore < 65.0 && moverWinAfter >= 70.0
-        return losingToEqual || equalToWinning
-    }
-
-    /**
-     * Chess.com Classification V2 Miss: the mover was winning (often after an
-     * opponent mistake) but failed to keep a winning position.
-     */
-    fun isMissMove(
-        score: MoveScore,
-        moverWinBefore: Double,
-        moverWinAfter: Double,
-    ): Boolean {
-        return moverWinBefore >= 70.0 &&
-            moverWinAfter < 70.0 &&
-            score.winDrop >= 5.0 &&
-            score.label in MoveLabel.ERRORS
-    }
-
-    /** Applies the full Classification V2 model, including special move labels. */
-    fun classifyMove(
-        before: ChessBoard,
-        move: ChessMove,
-        score: MoveScore,
-        moverWinBefore: Double,
-        moverWinAfter: Double,
-    ): String {
-        if (isBrilliantMove(
-                before = before,
-                move = move,
-                playedBest = score.playedBest,
-                winDrop = score.winDrop,
-                moverWinAfter = moverWinAfter,
-                moverWinBefore = moverWinBefore,
-            )
-        ) {
-            return MoveLabel.BRILLIANT
-        }
-        if (isGreatMove(score, moverWinBefore, moverWinAfter)) return MoveLabel.GREAT
-        if (isMissMove(score, moverWinBefore, moverWinAfter)) return MoveLabel.MISS
-        return score.label
-    }
-
     fun whiteEvalFromUci(eval: UciEvaluation, whiteToMove: Boolean): WhiteEval {
         val sign = if (whiteToMove) 1 else -1
         if (eval.mate != null) {
@@ -192,15 +91,23 @@ object AnalysisLogic {
                     mate = null,
                     bestMoveUci = eval.bestMoveUci,
                     depth = eval.depth,
+                    pv = eval.pv,
                 )
             }
-            return WhiteEval(cp = null, mate = whiteMate, bestMoveUci = eval.bestMoveUci, depth = eval.depth)
+            return WhiteEval(
+                cp = null,
+                mate = whiteMate,
+                bestMoveUci = eval.bestMoveUci,
+                depth = eval.depth,
+                pv = eval.pv,
+            )
         }
         return WhiteEval(
             cp = (eval.cp ?: 0) * sign,
             mate = null,
             bestMoveUci = eval.bestMoveUci,
             depth = eval.depth,
+            pv = eval.pv,
         )
     }
 

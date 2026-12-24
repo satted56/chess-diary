@@ -14,17 +14,16 @@ Grab the latest APK from the **[Releases page](https://github.com/satted56/chess
 - Fetch recent chess.com games by username.
 - Paste a PGN and choose whether to review from White's or Black's perspective.
 - Play moves on an interactive board, then analyse that game.
-- Review saved games with:
-  - accuracy for either side,
-  - Chess.com Classification V2 move labels: `Brilliant` / `Great` / `Best` / `Excellent` / `Good` / `Inaccuracy` / `Mistake` / `Miss` / `Blunder`,
-  - coloured last-move highlights and classification badges on the board,
-  - worst-move list,
-  - mistake + blunder counts by game phase,
-  - full move list,
-  - eval bar and a chunky translucent cyan best-move arrow.
+- Review saved games in a coach-style layout:
+  - speech bubble with a custom coach avatar, varied explanations and eval chip,
+  - full-width board with a thin eval bar, last-move highlight and custom label icon,
+  - horizontal tappable move strip with prev/next arrows,
+  - Explain (longer reasoning + engine line), Best (best-move arrow) and Next controls,
+  - coach labels: `Book` / `Best` / `Excellent` / `Good` / `Inaccuracy` / `Mistake` / `Blunder`,
+  - bundled CC0 opening book from `lichess-org/chess-openings` for Book labels and opening names.
 - Analysis runs on-device in a bundled arm64 Stockfish process and can be cancelled.
 - Analysed games are stored locally in Room.
-- Classic black-and-white board with a white coordinate frame; moves played on the interactive board give a slight vibration and a soft "tup" sound.
+- Classic black-and-white board with a white coordinate frame; moves played on the interactive board give a slight vibration and move-specific sound effects.
 - Light and dark themes use a minimal white / near-black design with Inter, pill buttons and thin borders.
 
 ## Engine packaging
