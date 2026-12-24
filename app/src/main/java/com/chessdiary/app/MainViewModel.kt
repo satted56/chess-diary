@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.SystemClock
 import android.view.View
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.room.withTransaction
 import androidx.lifecycle.viewModelScope
@@ -657,6 +658,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun boardDragMove(from: Int, to: Int): Boolean {
         val state = _board.value
         val move = state.targets.firstOrNull { it.from == from && it.to == to } ?: return false
+        Log.d("MainViewModel", "boardDragMove from=$from to=$to move=${move.uci()} promotion=${move.promotion}")
         if (move.promotion != null) {
             _board.update {
                 it.copy(
@@ -668,9 +670,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     error = null,
                 )
             }
+            Log.d("MainViewModel", "boardDragMove promotionPromoted=true from=$from to=$to")
             return true
         }
         playBoardMove(move)
+        Log.d("MainViewModel", "boardDragMove moveAccepted=true from=$from to=$to")
         return true
     }
 

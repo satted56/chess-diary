@@ -170,7 +170,7 @@ private fun squareAt(
     val oy = (size.height - side) / 2f
     val margin = if (frameless) 0f else side * FRAME_FRACTION
     val cell = (side - margin * 2f) / 8f
-    return squareAt(point - Offset(ox, oy), ox, oy, margin, cell, flipped)
+    return squareAt(point - Offset(ox + margin, oy + margin), 0f, 0f, margin, cell, flipped)
 }
 
 /** Corner square for a knight's L-shaped path, or null for any other move type. */
@@ -407,20 +407,27 @@ fun ChessBoardView(
                         }
                     },
                     onDragEnd = {
-                        Log.d("ChessBoardView", "onDragEnd dragMoved=$dragMoved start=$dragStartSquare")
                         val start = dragStartSquareState.value
+                        val endPosition = dragPositionState.value
+                        val dragMoved = dragMovedState.value
+                        val side = minOf(boardSize.width, boardSize.height).toFloat()
+                        val margin = if (frameless) 0f else side * FRAME_FRACTION
+                        val cell = (side - margin * 2f) / 8f
+                        val endSquare = if (start != null) squareAt(endPosition, boardSize, flipped, frameless) else null
+                        Log.d("ChessBoardView", "onDragEnd start=$start endX=${endPosition.x} endY=${endPosition.y} cell=$cell endSquare=$endSquare dragMoved=$dragMoved boardSize=$boardSize")
+
+                        // Call the move function BEFORE clearing drag state.
+                        if (start != null && dragMoved) {
+                            currentDragEnd(start, endSquare)
+                        } else if (start != null && !dragMoved) {
+                            currentTap(start)
+                        }
+
+                        // Now clear drag state.
                         dragStartSquareState.value = null
                         dragMovedState.value = false
                         dragPositionState.value = Offset.Zero
                         dragState.value = null
-                        if (start != null) {
-                            val endSquare = squareAt(lastPosState.value, boardSize, flipped, frameless)
-                            if (dragMovedState.value) {
-                                currentDragEnd(start, endSquare)
-                            } else {
-                                currentTap(start)
-                            }
-                        }
                     },
                     onDragCancel = {
                         Log.d("ChessBoardView", "onDragCancel")

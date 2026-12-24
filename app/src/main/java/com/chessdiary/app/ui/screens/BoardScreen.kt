@@ -1,5 +1,6 @@
 package com.chessdiary.app.ui.screens
 
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -220,6 +221,7 @@ fun BoardScreen(
                         frameless = true,
                         onSquareTap = onSquareTap,
                         onSquareDragEnd = { from, to ->
+                            Log.d("BoardScreen", "onSquareDragEnd from=$from to=$to targets=${state.targets.map { it.uci() }}")
                             if (to == null) {
                                 shakeSquare = from
                             } else {
@@ -227,8 +229,10 @@ fun BoardScreen(
                                 if (move != null) {
                                     onBoardDragEnd(from, to)
                                     shakeSquare = null
+                                    Log.d("BoardScreen", "onSquareDragEnd moveAccepted=true move=${move.uci()}")
                                 } else {
                                     shakeSquare = from
+                                    Log.d("BoardScreen", "onSquareDragEnd moveAccepted=false no legal move from=$from to=$to")
                                 }
                             }
                         },
