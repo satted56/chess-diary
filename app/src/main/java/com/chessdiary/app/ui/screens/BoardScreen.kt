@@ -66,6 +66,8 @@ fun BoardScreen(
     state: BoardState,
     onEnsureEval: () -> Unit,
     onSquareTap: (Int) -> Unit,
+    /** Invoked when the user drags a piece from [from] and releases over [to] (null = off board / same square). */
+    onBoardDragEnd: ((from: Int, to: Int?) -> Unit) = { _, _ -> },
     onChoosePromotion: (Char) -> Unit,
     onCancelPromotion: () -> Unit,
     onUndo: () -> Unit,
@@ -99,6 +101,7 @@ fun BoardScreen(
     var dismissedResultFen by remember { mutableStateOf<String?>(null) }
     var showOptions by remember { mutableStateOf(false) }
     var showAbort by remember { mutableStateOf(false) }
+    var shakeSquare by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(fen) {
         if (hintFen != null && hintFen != fen) hintFen = null
@@ -206,6 +209,20 @@ fun BoardScreen(
                         interactive = humanTurn && !terminal && !(clockEnabled && clock.paused),
                         frameless = true,
                         onSquareTap = onSquareTap,
+                        onSquareDragEnd = { from, to ->
+                            if (to == null) {
+                                shakeSquare = from
+                            } else {
+                                val move = state.targets.firstOrNull { it.from == from && it.to == to }
+                                if (move != null) {
+                                    onBoardDragEnd(from, to)
+                                    shakeSquare = null
+                                } else {
+                                    shakeSquare = from
+                                }
+                            }
+                        },
+                        shakeSquare = shakeSquare,
                         modifier = Modifier.size(boardSide),
                     )
 

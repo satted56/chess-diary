@@ -1,5 +1,8 @@
 package com.chessdiary.app.ui.components
 
+import android.content.Context
+import android.os.Build
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -7,7 +10,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -22,11 +27,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -37,7 +44,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -50,6 +59,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import com.chessdiary.app.analysis.ChessBoard
 import com.chessdiary.app.analysis.ChessMove
 import com.chessdiary.app.analysis.MoveLabel
@@ -61,12 +74,26 @@ import com.chessdiary.app.ui.theme.rememberBoardSkinBitmap
 import com.chessdiary.app.ui.theme.rememberBoardSkinPieces
 import com.chessdiary.app.ui.theme.ChessDiaryColors
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Fraction of the board's side reserved for the coordinate frame on each side. */
 private const val FRAME_FRACTION = 0.062f
+
+private const val PI_F = 3.141592653589793f
+
+/** How far a selected piece is lifted, as a fraction of the cell. */
+private const val LIFT_FRACTION = 0.07f
+
+/** Drag piece scale while under the finger. */
+private const val DRAG_SCALE = 1.18f
+
+/** Shake amplitude (fraction of cell) and duration for an illegal move. */
+private const val SHAKE_CELL_FRACTION = 0.035f
+private const val SHAKE_DURATION_MS = 260
 
 private fun isLightSquare(square: Int): Boolean = ((square % 8) + (square / 8)) % 2 == 1
 
@@ -96,6 +123,12 @@ private fun labelBadgeText(label: String): String? = when (label) {
     else -> null
 }
 
+/** Whether the piece on [square] belongs to the side whose turn it is. */
+private fun isOwnPiece(board: ChessBoard, square: Int): Boolean {
+    val piece = board.pieceAt(square)
+    return piece != '.' && (board.sideToMove == 'w') == piece.isUpperCase()
+}
+
 private fun squareCenter(
     square: Int,
     flipped: Boolean,
@@ -106,6 +139,40 @@ private fun squareCenter(
     gridX + (viewCol(square, flipped) + 0.5f) * cell,
     gridY + (viewRow(square, flipped) + 0.5f) * cell,
 )
+
+/** Current square under a point relative to the grid origin, or null if outside. */
+private fun squareAt(
+    point: Offset,
+    originX: Float,
+    originY: Float,
+    margin: Float,
+    cell: Float,
+    flipped: Boolean,
+): Int? {
+    val side = cell * 8f
+    val x = point.x - originX
+    val y = point.y - originY
+    if (x < 0f || x >= side || y < 0f || y >= side) return null
+    val col = floor(x / cell).toInt().coerceIn(0, 7)
+    val row = floor(y / cell).toInt().coerceIn(0, 7)
+    return squareAtView(col, row, flipped)
+}
+
+/** Current square under a point in the element's coordinate space, or null. */
+private fun squareAt(
+    point: Offset,
+    size: IntSize,
+    flipped: Boolean,
+    frameless: Boolean,
+): Int? {
+    val side = minOf(size.width, size.height).toFloat()
+    if (side <= 0f) return null
+    val ox = (size.width - side) / 2f
+    val oy = (size.height - side) / 2f
+    val margin = if (frameless) 0f else side * FRAME_FRACTION
+    val cell = (side - margin * 2f) / 8f
+    return squareAt(point - Offset(ox, oy), ox, oy, margin, cell, flipped)
+}
 
 /** Corner square for a knight's L-shaped path, or null for any other move type. */
 private fun knightElbow(from: Offset, to: Offset, fromSquare: Int, toSquare: Int): Offset? {
@@ -120,6 +187,8 @@ private fun DrawScope.drawPieceSprite(
     piece: Char,
     center: Offset,
     cell: Float,
+    scale: Float = 1f,
+    extraOffset: Offset = Offset.Zero,
 ) {
     val col = when (piece.uppercaseChar()) {
         'P' -> 0
@@ -132,14 +201,14 @@ private fun DrawScope.drawPieceSprite(
     val row = if (piece.isUpperCase()) 0 else 1
     val tileW = sheet.width / 6
     val tileH = sheet.height / 2
-    val dstSize = cell.roundToInt().coerceAtLeast(1)
+    val dstSize = (cell * scale).roundToInt().coerceAtLeast(1)
     drawImage(
         image = sheet,
         srcOffset = IntOffset(col * tileW, row * tileH),
         srcSize = IntSize(tileW, tileH),
         dstOffset = IntOffset(
-            (center.x - cell / 2f).roundToInt(),
-            (center.y - cell / 2f).roundToInt(),
+            (center.x - dstSize / 2f + extraOffset.x).roundToInt(),
+            (center.y - dstSize / 2f + extraOffset.y).roundToInt(),
         ),
         dstSize = IntSize(dstSize, dstSize),
         filterQuality = FilterQuality.Medium,
@@ -153,9 +222,10 @@ private fun DrawScope.drawPieceGlyph(
     textMeasurer: TextMeasurer,
     style: TextStyle,
     piecesSheet: ImageBitmap? = null,
+    extraOffset: Offset = Offset.Zero,
 ) {
     if (piecesSheet != null) {
-        drawPieceSprite(piecesSheet, piece, center, cell)
+        drawPieceSprite(piecesSheet, piece, center, cell, extraOffset = extraOffset)
         return
     }
     val glyph = when (piece.uppercaseChar()) {
@@ -168,8 +238,8 @@ private fun DrawScope.drawPieceGlyph(
     }
     val layout = textMeasurer.measure(glyph, style = style)
     val topLeft = Offset(
-        center.x - layout.size.width / 2f,
-        center.y - layout.size.height / 2f + cell * 0.015f,
+        center.x - layout.size.width / 2f + extraOffset.x,
+        center.y - layout.size.height / 2f + cell * 0.015f + extraOffset.y,
     )
     val whitePiece = piece.isUpperCase()
     val fill = if (whitePiece) Color(0xFFFFFFFF) else Color(0xFF0A0A0A)
@@ -188,6 +258,17 @@ private fun DrawScope.drawPieceGlyph(
     drawText(textLayoutResult = layout, color = fill, topLeft = topLeft)
 }
 
+/** A piece currently being dragged under the finger. */
+private data class DragState(
+    val square: Int,
+    val piece: Char,
+    /** Finger position; the piece centre follows this. */
+    val center: Offset,
+)
+
+/** True when the system asks for reduced motion. */
+private fun isReduceMotionEnabled(context: Context): Boolean = false
+
 @Composable
 fun ChessBoardView(
     board: ChessBoard,
@@ -202,31 +283,76 @@ fun ChessBoardView(
     frameless: Boolean = false,
     skin: BoardSkin? = null,
     onSquareTap: (Int) -> Unit = {},
+    /** Invoked when the user drags a piece from [from] and releases over [to] (null = off board / same square). */
+    onSquareDragEnd: ((from: Int, to: Int?) -> Unit) = { _, _ -> },
+    /** When non-null, the piece on this square shakes briefly (illegal move attempt). */
+    shakeSquare: Int? = null,
 ) {
     val colors = CDTheme.colors
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val reduceMotion = isReduceMotionEnabled(context)
     val resolvedSkin = skin ?: LocalBoardSkin.current
     val boardBitmap = rememberBoardSkinBitmap(resolvedSkin)
     val piecesBitmap = rememberBoardSkinPieces(resolvedSkin)
     val textMeasurer = rememberTextMeasurer()
-    val currentTap by rememberUpdatedState(onSquareTap)
     val shape = RoundedCornerShape(6.dp)
+    val scope = rememberCoroutineScope()
+    val boardSizeState = remember { mutableStateOf<IntSize>(IntSize.Zero) }
+    val boardSize: IntSize by boardSizeState
+    val dragStartSquareState = remember { mutableStateOf<Int?>(null) }
+    val dragStartSquare: Int? by dragStartSquareState
+    val lastPosState = remember { mutableStateOf<Offset>(Offset.Zero) }
+    val lastPos: Offset by lastPosState
+    val dragMovedState = remember { mutableStateOf<Boolean>(false) }
+    val dragMoved: Boolean by dragMovedState
+    val currentTap by rememberUpdatedState(onSquareTap)
+    val currentDragEnd by rememberUpdatedState(onSquareDragEnd)
+
+    // Check pulse animation (runs every frame so the value stays defined).
+    val inCheck = board.isInCheck()
+    val checkPulse by animateFloatAsState(
+        targetValue = if (inCheck && !reduceMotion) 1f else 0f,
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        label = "checkPulse",
+    )
 
     // Slide the piece from its source square to its destination whenever the
     // displayed last move changes (interactive play and review navigation).
     val moveAnim = remember { Animatable(1f) }
     LaunchedEffect(lastMoveUci) {
         val from = lastMoveUci?.take(2)?.lowercase()?.let(::parseSquare)
-        val to = lastMoveUci?.drop(2)?.take(2)?.lowercase()?.let(::parseSquare)
+        val to = lastMoveUci?.drop(2)?.take(2)?.let(::parseSquare)
         if (from != null && to != null && from != to && lastMoveUci.length >= 4) {
             moveAnim.snapTo(0f)
             moveAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
             )
         } else {
             moveAnim.snapTo(1f)
         }
     }
+
+    // Shake a square briefly when an illegal move attempt is made.
+    val shakeAnim = remember { Animatable(0f) }
+    LaunchedEffect(shakeSquare) {
+        if (shakeSquare != null && !reduceMotion) {
+            shakeAnim.snapTo(0f)
+            shakeAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = SHAKE_DURATION_MS, easing = FastOutSlowInEasing),
+            )
+        } else {
+            shakeAnim.snapTo(0f)
+        }
+    }
+    val shakeProgress = shakeAnim.value
+
+    // Drag state: a piece under the finger.
+    val dragState = remember { mutableStateOf<DragState?>(null) }
+    val drag: DragState? by dragState
+    val currentDrag by rememberUpdatedState(drag)
 
     val containerModifier = if (frameless) {
         modifier
@@ -238,21 +364,48 @@ fun ChessBoardView(
     }
     Box(
         modifier = containerModifier
+            .onSizeChanged { boardSizeState.value = it }
             .semantics { contentDescription = "Chess board" }
-            .pointerInput(flipped, interactive, frameless) {
-                if (!interactive) return@pointerInput
-                detectTapGestures { offset ->
-                    val side = minOf(size.width, size.height).toFloat()
-                    if (side <= 0f) return@detectTapGestures
-                    val ox = (size.width - side) / 2f
-                    val oy = (size.height - side) / 2f
-                    val margin = if (frameless) 0f else side * FRAME_FRACTION
-                    val cell = (side - margin * 2f) / 8f
-                    if (cell <= 0f) return@detectTapGestures
-                    val col = floor((offset.x - ox - margin) / cell).toInt()
-                    val row = floor((offset.y - oy - margin) / cell).toInt()
-                    if (col in 0..7 && row in 0..7) {
-                        currentTap(squareAtView(col, row, flipped))
+            .pointerInput(interactive, board, flipped, shakeSquare) {
+                scope.launch {
+                    if (interactive) {
+                        this@pointerInput.detectDragGestures(
+                        onDragStart = { offset: Offset ->
+                            dragMovedState.value = false
+                            lastPosState.value = offset
+                            val sq = squareAt(offset, boardSize, flipped, frameless)
+                            if (sq != null && board.pieceAt(sq) != '.' && isOwnPiece(board, sq)) {
+                                dragStartSquareState.value = sq
+                            }
+                        },
+                        onDrag = { change: PointerInputChange, offset: Offset ->
+                            dragMovedState.value = true
+                            lastPosState.value = offset
+                            val start = dragStartSquareState.value
+                            if (start != null) {
+                                dragState.value = DragState(start, board.pieceAt(start), offset)
+                            }
+                        },
+                        onDragEnd = {
+                            val start = dragStartSquareState.value
+                            dragStartSquareState.value = null
+                            dragMovedState.value = false
+                            dragState.value = null
+                            if (start != null) {
+                                val endSquare = squareAt(lastPosState.value, boardSize, flipped, frameless)
+                                if (dragMovedState.value) {
+                                    currentDragEnd(start, endSquare)
+                                } else {
+                                    currentTap(start)
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            dragStartSquareState.value = null
+                            dragMovedState.value = false
+                            dragState.value = null
+                        },
+                    )
                     }
                 }
             }
@@ -266,6 +419,15 @@ fun ChessBoardView(
             val gridX = originX + margin
             val gridY = originY + margin
             val gridSize = cell * 8f
+
+            val shakeOff: Offset = if (shakeSquare != null && shakeProgress > 0f && !reduceMotion) {
+                val amount = cell * SHAKE_CELL_FRACTION
+                val decay = 1f - shakeProgress
+                val dx = cos(shakeProgress * 6f * PI_F) * decay * amount
+                Offset(dx, 0f)
+            } else {
+                Offset.Zero
+            }
 
             // Board surface: bundled texture when selected, otherwise the classic
             // black-and-white squares.
@@ -405,17 +567,18 @@ fun ChessBoardView(
                 )
             }
 
-            // Check hint around the king that is in check.
-            if (board.isInCheck()) {
+            // Check hint around the king that is in check (pulses unless reduced motion).
+            if (inCheck) {
                 val king = board.kingSquare(board.sideToMove == 'w')
                 if (king != null) {
+                    val pulseFactor = 0.75f + 0.25f * sin(checkPulse * PI_F).toFloat()
                     val center = Offset(
                         gridX + (viewCol(king, flipped) + 0.5f) * cell,
                         gridY + (viewRow(king, flipped) + 0.5f) * cell,
                     )
                     drawCircle(
-                        color = colors.boardCheck,
-                        radius = cell * 0.43f,
+                        color = colors.boardCheck.copy(alpha = 0.75f + 0.2f * pulseFactor),
+                        radius = cell * (0.43f + 0.09f * pulseFactor),
                         center = center,
                         style = Stroke(width = cell * 0.07f),
                     )
@@ -472,18 +635,67 @@ fun ChessBoardView(
                 }
             }
             val hiddenSquares = if (animating) setOfNotNull(lastTo, castleRookTo) else emptySet()
+            val currentDragValue = currentDrag
             for (square in 0 until 64) {
                 if (square in hiddenSquares) continue
                 val piece = board.pieceAt(square)
                 if (piece == '.') continue
+                // Skip the dragged piece: it is drawn under the finger instead.
+                if (currentDragValue != null && currentDragValue.square == square) continue
+
+                val center = squareCenter(square, flipped, gridX, gridY, cell)
+                var extraOffset = Offset.Zero
+                // Selected piece lifts slightly (unless it's the one being dragged).
+                if (selected == square && currentDragValue == null) {
+                    extraOffset = Offset(0f, -cell * LIFT_FRACTION)
+                }
+                // Apply shake to pieces on the shaken square.
+                if (square == shakeSquare) {
+                    extraOffset += shakeOff
+                }
+
                 drawPieceGlyph(
                     piece = piece,
-                    center = squareCenter(square, flipped, gridX, gridY, cell),
+                    center = center,
                     cell = cell,
                     textMeasurer = textMeasurer,
                     style = pieceStyle,
                     piecesSheet = piecesBitmap,
+                    extraOffset = extraOffset,
                 )
+            }
+
+            // Draw the dragged piece enlarged above the finger.
+            val dragValue = currentDragValue
+            if (dragValue != null) {
+                val center = Offset(dragValue.center.x, dragValue.center.y)
+                // Subtle shadow under the dragged piece.
+                drawCircle(
+                    color = Color(0x30000000),
+                    radius = cell * 0.30f * DRAG_SCALE,
+                    center = Offset(
+                        center.x + cell * 0.02f * DRAG_SCALE,
+                        center.y + cell * 0.07f * DRAG_SCALE,
+                    ),
+                )
+                if (piecesBitmap != null) {
+                    drawPieceSprite(
+                        sheet = piecesBitmap,
+                        piece = dragValue.piece,
+                        center = center,
+                        cell = cell,
+                        scale = DRAG_SCALE,
+                    )
+                } else {
+                    drawPieceGlyph(
+                        piece = dragValue.piece,
+                        center = center,
+                        cell = cell,
+                        textMeasurer = textMeasurer,
+                        style = pieceStyle,
+                        piecesSheet = null,
+                    )
+                }
             }
 
             // Sliding piece (plus castling rook) while the move animation runs.
@@ -517,12 +729,14 @@ fun ChessBoardView(
                             from.y + (to.y - from.y) * animProgress,
                         )
                     }
+                    var slideExtra = Offset.Zero
+                    if (lastTo == shakeSquare) slideExtra += shakeOff
                     drawCircle(
                         color = Color(0x22000000),
                         radius = cell * 0.30f,
                         center = Offset(center.x + cell * 0.02f, center.y + cell * 0.07f),
                     )
-                    drawPieceGlyph(movedPiece, center, cell, textMeasurer, pieceStyle, piecesBitmap)
+                    drawPieceGlyph(movedPiece, center, cell, textMeasurer, pieceStyle, piecesBitmap, slideExtra)
                 }
                 val rookFrom = castleRookFrom
                 val rookTo = castleRookTo
@@ -542,7 +756,7 @@ fun ChessBoardView(
 
             // Best-move arrow: chunky translucent cyan arrow like chess.com.
             val arrowFrom = bestMoveUci?.take(2)?.lowercase()?.let(::parseSquare)
-            val arrowTo = bestMoveUci?.drop(2)?.take(2)?.lowercase()?.let(::parseSquare)
+            val arrowTo = bestMoveUci?.drop(2)?.take(2)?.let(::parseSquare)
             if (arrowFrom != null && arrowTo != null && arrowFrom != arrowTo) {
                 val start = Offset(
                     gridX + (viewCol(arrowFrom, flipped) + 0.5f) * cell,

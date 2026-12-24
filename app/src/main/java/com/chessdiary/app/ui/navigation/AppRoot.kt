@@ -1,6 +1,7 @@
 package com.chessdiary.app.ui.navigation
 
 import android.app.Activity
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -232,6 +233,9 @@ fun ChessDiaryAppRoot(
                         navController.popBackStack()
                     },
                     onOpenSettings = { showSettings = true },
+                    onBoardDragEnd = { from, to ->
+                        if (to != null) viewModel.boardDragMove(from, to)
+                    },
                 )
             }
             composable("library") {

@@ -653,6 +653,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _board.update { it.copy(promotion = null) }
     }
 
+    /** Attempts a drag move from [from] to [to]. Returns true if a legal move was played. */
+    fun boardDragMove(from: Int, to: Int): Boolean {
+        val state = _board.value
+        val move = state.targets.firstOrNull { it.from == from && it.to == to } ?: return false
+        playBoardMove(move)
+        return true
+    }
+
     private fun playBoardMove(move: ChessMove) {
         val state = _board.value
         val now = SystemClock.elapsedRealtime()
@@ -689,11 +697,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         _board.value = newState
         if (newState.clock.running) startBoardClockTicker()
+        val type = moveFeedbackType(before, move, nextBoard, boardTerminal)
         moveFeedback.onMoveMade(
             soundEnabled = _soundEnabled.value,
             hapticsEnabled = _hapticsEnabled.value,
+            type = type,
         )
         scheduleLiveEval(newState)
+    }
+
+    private fun moveFeedbackType(
+        before: ChessBoard,
+        move: ChessMove,
+        after: ChessBoard,
+        terminal: Boolean,
+    ): MoveFeedback.MoveType {
+        return when {
+            terminal -> MoveFeedback.MoveType.GameEnd
+            isCastle(before, move) -> MoveFeedback.MoveType.Castle
+            after.isInCheck() -> MoveFeedback.MoveType.Check
+            isCapture(before, move) -> MoveFeedback.MoveType.Capture
+            else -> MoveFeedback.MoveType.Normal
+        }
+    }
+
+    private fun isCapture(before: ChessBoard, move: ChessMove): Boolean {
+        return before.pieceAt(move.to) != '.' || move.isEnPassant
+    }
+
+    private fun isCastle(before: ChessBoard, move: ChessMove): Boolean {
+        return before.pieceAt(move.from).uppercaseChar() == 'K' &&
+            kotlin.math.abs((move.to % 8) - (move.from % 8)) == 2
     }
 
     fun boardUndo() {
