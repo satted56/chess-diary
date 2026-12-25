@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +47,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -326,76 +329,90 @@ private fun CoachReviewContent(
             explanation = explanation,
             label = move?.label,
             evalText = evalText,
+            resetKey = safeIndex,
             modifier = Modifier
                 .padding(horizontal = 16.dp)
                 .padding(top = 4.dp),
         )
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .fillMaxWidth(),
         ) {
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+            val viewportHeight = maxHeight
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
             ) {
-                Text(
-                    text = "${result.title} · ${displayResult(result.result)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                CircleIconButton(
-                    icon = Icons.Rounded.ScreenRotation,
-                    contentDescription = "Flip board",
-                    onClick = { flipped = !flipped },
-                    size = 32.dp,
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = viewportHeight)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${result.title} · ${displayResult(result.result)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CircleIconButton(
+                            icon = Icons.Rounded.ScreenRotation,
+                            contentDescription = "Flip board",
+                            onClick = { flipped = !flipped },
+                            size = 32.dp,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    BoardWithEvalBar(
+                        board = board,
+                        flipped = flipped,
+                        whiteWinPercent = whiteWinPercent,
+                        lastMoveUci = frame.lastMoveUci,
+                        lastMoveLabel = move?.label,
+                        bestMoveUci = if (showBestArrow) bestArrowUci else null,
+                        interactive = false,
+                        frameless = true,
+                        thinBar = true,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    MoveStrip(
+                        moves = moves,
+                        safeIndex = safeIndex,
+                        maxPly = maxFrame,
+                        onJump = ::jumpTo,
+                    )
+                    if (explainExpanded) {
+                        Spacer(Modifier.height(8.dp))
+                        ExplainCard(
+                            explanation = explanation,
+                            label = move?.label,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    CoachBottomBar(
+                        explainExpanded = explainExpanded,
+                        showBestArrow = showBestArrow,
+                        bestEnabled = bestArrowUci != null,
+                        nextEnabled = safeIndex < maxFrame,
+                        onSummary = onOpenSummary,
+                        onExplain = { explainExpanded = !explainExpanded },
+                        onBest = { showBestArrow = !showBestArrow },
+                        onNext = { jumpTo(safeIndex + 1) },
+                    )
+                }
             }
-            Spacer(Modifier.height(4.dp))
-            BoardWithEvalBar(
-                board = board,
-                flipped = flipped,
-                whiteWinPercent = whiteWinPercent,
-                lastMoveUci = frame.lastMoveUci,
-                lastMoveLabel = move?.label,
-                bestMoveUci = if (showBestArrow) bestArrowUci else null,
-                interactive = false,
-                frameless = true,
-                thinBar = true,
-            )
-            Spacer(Modifier.height(8.dp))
-            MoveStrip(
-                moves = moves,
-                safeIndex = safeIndex,
-                maxPly = maxFrame,
-                onJump = ::jumpTo,
-            )
-            if (explainExpanded) {
-                Spacer(Modifier.height(8.dp))
-                ExplainCard(
-                    explanation = explanation,
-                    label = move?.label,
-                )
-            }
-            Spacer(Modifier.height(14.dp))
         }
-
-        CoachBottomBar(
-            explainExpanded = explainExpanded,
-            showBestArrow = showBestArrow,
-            bestEnabled = bestArrowUci != null,
-            nextEnabled = safeIndex < maxFrame,
-            onSummary = onOpenSummary,
-            onExplain = { explainExpanded = !explainExpanded },
-            onBest = { showBestArrow = !showBestArrow },
-            onNext = { jumpTo(safeIndex + 1) },
-        )
     }
 }
 
@@ -404,26 +421,41 @@ private fun CoachBubble(
     explanation: CoachExplanation,
     label: String?,
     evalText: String,
+    resetKey: Any,
     modifier: Modifier = Modifier,
 ) {
     val colors = CDTheme.colors
     val bubbleShape = RoundedCornerShape(18.dp)
     val scrollState = rememberScrollState()
-    LaunchedEffect(explanation.title, explanation.short) {
+    LaunchedEffect(resetKey) {
         scrollState.scrollTo(0)
     }
+    val density = LocalDensity.current
+    val descriptionStyle = MaterialTheme.typography.bodyMedium
+    val titleStyle = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+    val evalStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+    val descriptionHeight = with(density) { descriptionStyle.lineHeight.toDp() * 3f }
+    val headerHeight = with(density) {
+        val labelHeight = labelStyle.lineHeight.toDp() + 8.dp
+        val evalHeight = evalStyle.lineHeight.toDp() + 10.dp
+        val titleHeight = titleStyle.lineHeight.toDp()
+        maxOf(labelHeight, evalHeight, titleHeight)
+    }
+    val cardHeight = headerHeight + descriptionHeight + 24.dp
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(200.dp)
+            .height(cardHeight)
             .clip(bubbleShape)
             .background(colors.surface)
             .border(1.dp, colors.border, bubbleShape)
-            .verticalScroll(scrollState)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(12.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(headerHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (label != null) {
@@ -432,20 +464,27 @@ private fun CoachBubble(
             }
             Text(
                 text = explanation.title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = titleStyle,
                 color = colors.text,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
             EvalChip(text = evalText)
         }
-        Text(
-            text = explanation.short,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.text.copy(alpha = 0.86f),
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(descriptionHeight)
+                .verticalScroll(scrollState),
+        ) {
+            Text(
+                text = explanation.short,
+                style = descriptionStyle,
+                color = colors.text.copy(alpha = 0.86f),
+            )
+        }
     }
 }
 
@@ -651,7 +690,7 @@ private fun CoachBottomBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
