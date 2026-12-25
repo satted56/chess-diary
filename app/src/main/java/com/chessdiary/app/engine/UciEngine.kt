@@ -18,6 +18,9 @@ data class UciEvaluation(
     val bestMoveUci: String?,
     val pv: List<String>,
     val depth: Int,
+    val secondCp: Int? = null,
+    val secondMate: Int? = null,
+    val secondPv: List<String> = emptyList(),
 )
 
 class EngineException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -60,16 +63,24 @@ class UciEngine(
     @Volatile
     private var skillMax: Int = 20
 
+    private var activeMultiPv: Int = 1
+
     fun evaluate(
         fen: String,
         depth: Int = DEFAULT_DEPTH,
         eloLimit: Int? = null,
+        multiPv: Int = 1,
     ): UciEvaluation {
         val active = ensureStarted()
         val requestedDepth = depth.coerceIn(1, 40)
+        val requestedMultiPv = multiPv.coerceIn(1, 5)
         try {
             active.drainAvailable()
             val effectiveDepth = applyStrength(active, eloLimit, requestedDepth)
+            if (activeMultiPv != requestedMultiPv) {
+                active.send("setoption name MultiPV value $requestedMultiPv")
+                activeMultiPv = requestedMultiPv
+            }
             active.send("position fen $fen")
             active.send("go depth $effectiveDepth")
             return readSearch(active)
@@ -130,6 +141,7 @@ class UciEngine(
             created.send("ucinewgame")
             created.send("isready")
             created.readUntil("readyok", START_TIMEOUT_MS)
+            activeMultiPv = 1
             session = created
             return created
         } catch (e: InterruptedException) {
@@ -220,8 +232,15 @@ class UciEngine(
         var fallbackCp: Int? = null
         var fallbackMate: Int? = null
         var fallbackScore = false
+        var secondExactCp: Int? = null
+        var secondExactMate: Int? = null
+        var secondExactScore = false
+        var secondFallbackCp: Int? = null
+        var secondFallbackMate: Int? = null
+        var secondFallbackScore = false
         var reachedDepth = 0
         var pv: List<String> = emptyList()
+        var secondPv: List<String> = emptyList()
         var bestMove: String? = null
         var sawBestMove = false
 
@@ -237,19 +256,34 @@ class UciEngine(
             }
             if (line.startsWith("info ") && line.contains(" score ")) {
                 val parsed = parseInfoLine(line)
-                if (parsed.hasScore) {
-                    if (parsed.exact) {
-                        exactScore = true
-                        exactCp = parsed.cp
-                        exactMate = parsed.mate
-                    } else if (!fallbackScore) {
-                        fallbackScore = true
-                        fallbackCp = parsed.cp
-                        fallbackMate = parsed.mate
+                if (parsed.multipv <= 1) {
+                    if (parsed.hasScore) {
+                        if (parsed.exact) {
+                            exactScore = true
+                            exactCp = parsed.cp
+                            exactMate = parsed.mate
+                        } else if (!fallbackScore) {
+                            fallbackScore = true
+                            fallbackCp = parsed.cp
+                            fallbackMate = parsed.mate
+                        }
                     }
+                    if (parsed.pv.isNotEmpty()) pv = parsed.pv
+                } else if (parsed.multipv == 2) {
+                    if (parsed.hasScore) {
+                        if (parsed.exact) {
+                            secondExactScore = true
+                            secondExactCp = parsed.cp
+                            secondExactMate = parsed.mate
+                        } else if (!secondFallbackScore) {
+                            secondFallbackScore = true
+                            secondFallbackCp = parsed.cp
+                            secondFallbackMate = parsed.mate
+                        }
+                    }
+                    if (parsed.pv.isNotEmpty()) secondPv = parsed.pv
                 }
                 if (parsed.depth > reachedDepth) reachedDepth = parsed.depth
-                if (parsed.pv.isNotEmpty()) pv = parsed.pv
             } else if (line.startsWith("bestmove")) {
                 val token = line.removePrefix("bestmove").trim().split(" ").firstOrNull().orEmpty()
                 bestMove = token.takeIf { it.isNotEmpty() && it != "(none)" && it != "0000" }
@@ -262,12 +296,18 @@ class UciEngine(
         val hasScore = exactScore || fallbackScore
         val cp = if (exactScore) exactCp else fallbackCp
         val mate = if (exactScore) exactMate else fallbackMate
+        val secondHasScore = secondExactScore || secondFallbackScore
+        val secondCp = if (secondExactScore) secondExactCp else secondFallbackCp
+        val secondMate = if (secondExactScore) secondExactMate else secondFallbackMate
         return UciEvaluation(
             cp = if (hasScore && mate == null) (cp ?: 0) else null,
             mate = if (hasScore) mate else null,
             bestMoveUci = bestMove,
             pv = pv,
             depth = reachedDepth,
+            secondCp = if (secondHasScore && secondMate == null) (secondCp ?: 0) else null,
+            secondMate = if (secondHasScore) secondMate else null,
+            secondPv = secondPv,
         )
     }
 
@@ -291,12 +331,17 @@ class UciEngine(
         var hasScore = false
         var exact = true
         var depth = 0
+        var multipv = 1
         val pv = mutableListOf<String>()
         var i = 0
         while (i < parts.size) {
             when (parts[i]) {
                 "depth" -> {
                     depth = parts.getOrNull(i + 1)?.toIntOrNull() ?: depth
+                    i += 2
+                }
+                "multipv" -> {
+                    multipv = parts.getOrNull(i + 1)?.toIntOrNull() ?: multipv
                     i += 2
                 }
                 "score" -> {
@@ -323,7 +368,7 @@ class UciEngine(
                 else -> i++
             }
         }
-        return ParsedInfo(hasScore, exact, cp, mate, depth, pv)
+        return ParsedInfo(hasScore, exact, cp, mate, depth, multipv, pv)
     }
 
     private data class ParsedInfo(
@@ -332,6 +377,7 @@ class UciEngine(
         val cp: Int?,
         val mate: Int?,
         val depth: Int,
+        val multipv: Int,
         val pv: List<String>,
     )
 

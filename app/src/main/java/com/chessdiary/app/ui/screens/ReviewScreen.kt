@@ -83,6 +83,7 @@ fun ReviewScreen(
     onRequestReviewEval: (String) -> Unit,
     onStopReviewEval: () -> Unit,
     onBack: () -> Unit,
+    onOpenSummary: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -148,6 +149,7 @@ fun ReviewScreen(
                 hapticsEnabled = hapticsEnabled,
                 reviewEval = reviewEval,
                 onRequestReviewEval = onRequestReviewEval,
+                onOpenSummary = onOpenSummary,
             )
         }
     }
@@ -189,24 +191,6 @@ private fun ReviewMessage(
     }
 }
 
-private fun enrichMoves(result: AnalysisResult, openingBook: OpeningBook?): List<MoveAnalysis> {
-    val framesByPly = result.frames.associateBy { it.ply }
-    return result.moves.map { raw ->
-        var move = raw
-        val normalized = MoveLabel.normalize(raw.label)
-        if (normalized != raw.label) move = move.copy(label = normalized)
-        val opening = framesByPly[move.ply]?.let { openingBook?.lookupFen(it.fen) }
-        if (opening != null) {
-            move = move.copy(
-                label = MoveLabel.BOOK,
-                openingName = opening.name,
-                openingEco = opening.eco,
-            )
-        }
-        move
-    }.sortedBy { it.ply }
-}
-
 @Composable
 private fun CoachReviewContent(
     result: AnalysisResult,
@@ -214,6 +198,7 @@ private fun CoachReviewContent(
     hapticsEnabled: Boolean,
     reviewEval: ReviewEvalState,
     onRequestReviewEval: (String) -> Unit,
+    onOpenSummary: () -> Unit,
 ) {
     val colors = CDTheme.colors
     val context = LocalContext.current
@@ -222,7 +207,7 @@ private fun CoachReviewContent(
             context.applicationContext.assets.open(OpeningBook.assetName)
         }
     }
-    val moves = remember(result, openingBook) { enrichMoves(result, openingBook) }
+    val moves = remember(result, openingBook) { enrichReviewMoves(result, openingBook) }
     val moveFeedback = remember { MoveFeedback(context) }
     DisposableEffect(moveFeedback) {
         onDispose { moveFeedback.release() }
@@ -337,6 +322,14 @@ private fun CoachReviewContent(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        CoachBubble(
+            explanation = explanation,
+            label = move?.label,
+            evalText = evalText,
+            modifier = Modifier
+                .padding(horizontal = 16.dp)
+                .padding(top = 4.dp),
+        )
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -344,12 +337,6 @@ private fun CoachReviewContent(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
-            Spacer(Modifier.height(4.dp))
-            CoachBubble(
-                explanation = explanation,
-                label = move?.label,
-                evalText = evalText,
-            )
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -404,6 +391,7 @@ private fun CoachReviewContent(
             showBestArrow = showBestArrow,
             bestEnabled = bestArrowUci != null,
             nextEnabled = safeIndex < maxFrame,
+            onSummary = onOpenSummary,
             onExplain = { explainExpanded = !explainExpanded },
             onBest = { showBestArrow = !showBestArrow },
             onNext = { jumpTo(safeIndex + 1) },
@@ -416,18 +404,22 @@ private fun CoachBubble(
     explanation: CoachExplanation,
     label: String?,
     evalText: String,
+    modifier: Modifier = Modifier,
 ) {
     val colors = CDTheme.colors
     val bubbleShape = RoundedCornerShape(18.dp)
-    var scrollState by remember { mutableIntStateOf(0) }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(explanation.title, explanation.short) {
+        scrollState.scrollTo(0)
+    }
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(200.dp)
             .clip(bubbleShape)
             .background(colors.surface)
             .border(1.dp, colors.border, bubbleShape)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(
@@ -650,6 +642,7 @@ private fun CoachBottomBar(
     showBestArrow: Boolean,
     bestEnabled: Boolean,
     nextEnabled: Boolean,
+    onSummary: () -> Unit,
     onExplain: () -> Unit,
     onBest: () -> Unit,
     onNext: () -> Unit,
@@ -659,9 +652,16 @@ private fun CoachBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        CoachToggleButton(
+            text = "Summary",
+            active = false,
+            enabled = true,
+            onClick = onSummary,
+            modifier = Modifier.weight(1.15f),
+        )
         CoachToggleButton(
             text = "Explain",
             active = explainExpanded,
@@ -674,15 +674,15 @@ private fun CoachBottomBar(
             active = showBestArrow,
             enabled = bestEnabled,
             onClick = onBest,
-            modifier = Modifier.weight(0.9f),
+            modifier = Modifier.weight(0.75f),
         )
         PillButton(
             text = "Next",
             onClick = onNext,
             enabled = nextEnabled,
-            modifier = Modifier.weight(1.3f),
+            modifier = Modifier.weight(1.1f),
             minHeight = 54.dp,
-            horizontalPadding = 16.dp,
+            horizontalPadding = 12.dp,
         )
     }
 }

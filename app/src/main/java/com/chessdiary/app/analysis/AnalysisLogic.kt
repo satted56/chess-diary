@@ -11,24 +11,10 @@ data class WhiteEval(
     val bestMoveUci: String?,
     val depth: Int,
     val pv: List<String> = emptyList(),
+    /** White win% for the engine's second-best move, when MultiPV data is available. */
+    val secondWinPct: Double? = null,
 ) {
-    fun winPct(): Double {
-        if (mate != null) {
-            return when {
-                mate > 0 -> 100.0
-                mate < 0 -> 0.0
-                else -> 50.0
-            }
-        }
-        val effectiveCp = cp ?: 0
-        return if (effectiveCp >= AnalysisLogic.MATE_CP) {
-            100.0
-        } else if (effectiveCp <= -AnalysisLogic.MATE_CP) {
-            0.0
-        } else {
-            AnalysisLogic.winPctWhite(effectiveCp)
-        }
-    }
+    fun winPct(): Double = AnalysisLogic.winPctFor(cp, mate)
 
     fun evalText(): String = when {
         mate != null && mate > 0 -> "M$mate"
@@ -46,18 +32,44 @@ data class MoveScore(
     val accuracy: Double,
     val winBeforeMover: Double,
     val winAfterMover: Double,
+    val critical: Boolean = false,
 )
 
 object AnalysisLogic {
     const val MATE_CP = 10_000
 
-    /** Logistic White win probability, matching chess_analyzer.py's win_pct(). */
+    /**
+     * A move is Critical when the mover played the engine's best move and the
+     * second-best move would have cost at least an inaccuracy (5 expected points).
+     */
+    const val CRITICAL_ALTERNATIVE_DROP = 5.0
+
+    /** Lichess published win% formula: 50 + 50 * (2 / (1 + exp(-0.00368208 * cp)) - 1). */
     fun winPctWhite(whiteCp: Int): Double {
         val cp = whiteCp.coerceIn(-20_000, 20_000)
         return 100.0 / (1.0 + exp(-0.00368208 * cp))
     }
 
-    /** chess_analyzer.py's accuracy curve. */
+    /** Resolves a cp/mate score to a White-perspective win percentage. */
+    fun winPctFor(cp: Int?, mate: Int?): Double {
+        if (mate != null) {
+            return when {
+                mate > 0 -> 100.0
+                mate < 0 -> 0.0
+                else -> 50.0
+            }
+        }
+        val effectiveCp = cp ?: 0
+        return if (effectiveCp >= MATE_CP) {
+            100.0
+        } else if (effectiveCp <= -MATE_CP) {
+            0.0
+        } else {
+            winPctWhite(effectiveCp)
+        }
+    }
+
+    /** Lichess published accuracy formula for a win-percentage drop. */
     fun accuracyForDrop(drop: Double): Double =
         (103.1668 * exp(-0.04354 * drop.coerceAtLeast(0.0)) - 3.1669).coerceIn(0.0, 100.0)
 
@@ -82,6 +94,13 @@ object AnalysisLogic {
 
     fun whiteEvalFromUci(eval: UciEvaluation, whiteToMove: Boolean): WhiteEval {
         val sign = if (whiteToMove) 1 else -1
+        val secondWinPct = if (eval.secondCp != null || eval.secondMate != null) {
+            val secondWhiteCp = eval.secondCp?.let { it * sign }
+            val secondWhiteMate = eval.secondMate?.let { it * sign }
+            winPctFor(secondWhiteCp, secondWhiteMate)
+        } else {
+            null
+        }
         if (eval.mate != null) {
             val whiteMate = eval.mate * sign
             if (whiteMate == 0) {
@@ -92,6 +111,7 @@ object AnalysisLogic {
                     bestMoveUci = eval.bestMoveUci,
                     depth = eval.depth,
                     pv = eval.pv,
+                    secondWinPct = secondWinPct,
                 )
             }
             return WhiteEval(
@@ -100,6 +120,7 @@ object AnalysisLogic {
                 bestMoveUci = eval.bestMoveUci,
                 depth = eval.depth,
                 pv = eval.pv,
+                secondWinPct = secondWinPct,
             )
         }
         return WhiteEval(
@@ -108,6 +129,7 @@ object AnalysisLogic {
             bestMoveUci = eval.bestMoveUci,
             depth = eval.depth,
             pv = eval.pv,
+            secondWinPct = secondWinPct,
         )
     }
 
@@ -146,6 +168,11 @@ object AnalysisLogic {
         val playedBest = evalBefore.bestMoveUci != null &&
             evalBefore.bestMoveUci.equals(playedUci, ignoreCase = true)
         val drop = if (playedBest) 0.0 else (beforeMover - afterMover).coerceAtLeast(0.0)
+        val secondMoverWin = evalBefore.secondWinPct?.let { secondWhite ->
+            if (side == SIDE_WHITE) secondWhite else 100.0 - secondWhite
+        }
+        val critical = playedBest && secondMoverWin != null &&
+            beforeMover - secondMoverWin >= CRITICAL_ALTERNATIVE_DROP
         return MoveScore(
             playedBest = playedBest,
             label = labelFor(drop, playedBest),
@@ -153,6 +180,7 @@ object AnalysisLogic {
             accuracy = accuracyForDrop(drop),
             winBeforeMover = beforeMover,
             winAfterMover = afterMover,
+            critical = critical,
         )
     }
 
@@ -168,23 +196,59 @@ object AnalysisLogic {
         return board.san(move)
     }
 
-    fun summaryFor(result: AnalysisResult, side: String): SideSummary {
-        val sideMoves = result.moves.filter { it.side == side }
-        val accuracy = if (sideMoves.isEmpty()) null else sideMoves.sumOf { it.accuracy } / sideMoves.size
-        val counts = MoveLabel.ALL.associateWith { label -> sideMoves.count { it.label == label } }
-        // Critical = found the only good (Excellent/Best) move or none
-        val critical = sideMoves.count { m -> m.label in listOf(MoveLabel.EXCELLENT, MoveLabel.BEST) } <= 1
-        var opening = 0
-        var middlegame = 0
-        var endgame = 0
-        for (move in sideMoves) {
-            if (move.label != MoveLabel.MISTAKE && move.label != MoveLabel.BLUNDER) continue
-            when {
-                move.moveNumber <= 10 -> opening++
-                move.moveNumber <= 30 -> middlegame++
-                else -> endgame++
+    /** Counts queens, rooks, bishops and knights for both sides from a FEN string. */
+    fun majorMinorPieceCount(fen: String): Int {
+        var count = 0
+        for (piece in fen.substringBefore(' ')) {
+            when (piece) {
+                'Q', 'R', 'B', 'N', 'q', 'r', 'b', 'n' -> count++
             }
         }
+        return count
+    }
+
+    private const val PHASE_OPENING = "opening"
+    private const val PHASE_MIDDLEGAME = "middlegame"
+    private const val PHASE_ENDGAME = "endgame"
+
+    private fun phaseByPly(result: AnalysisResult): Map<Int, String> {
+        val framesByPly = result.frames.associateBy { it.ply }
+        var endgameStarted = false
+        val phases = HashMap<Int, String>(result.moves.size)
+        for (move in result.moves.sortedBy { it.ply }) {
+            if (move.label == MoveLabel.BOOK) {
+                phases[move.ply] = PHASE_OPENING
+                continue
+            }
+            val afterFen = framesByPly[move.ply]?.fen
+            if (!endgameStarted && afterFen != null &&
+                majorMinorPieceCount(afterFen) <= 6
+            ) {
+                endgameStarted = true
+            }
+            phases[move.ply] = if (endgameStarted) PHASE_ENDGAME else PHASE_MIDDLEGAME
+        }
+        return phases
+    }
+
+    private fun phaseStatFor(moves: List<MoveAnalysis>): PhaseStat {
+        if (moves.isEmpty()) return PhaseStat()
+        return PhaseStat(
+            moves = moves.size,
+            accuracy = moves.map { it.accuracy }.average(),
+            mistakes = moves.count { it.label == MoveLabel.MISTAKE },
+            blunders = moves.count { it.label == MoveLabel.BLUNDER },
+        )
+    }
+
+    fun summaryFor(result: AnalysisResult, side: String): SideSummary {
+        val sideMoves = result.moves.filter { it.side == side }.sortedBy { it.ply }
+        val accuracy = if (sideMoves.isEmpty()) null else sideMoves.map { it.accuracy }.average()
+        val counts = MoveLabel.ALL.associateWith { label -> sideMoves.count { it.label == label } }
+        val phases = phaseByPly(result)
+        val opening = sideMoves.filter { phases[it.ply] == PHASE_OPENING }
+        val middlegame = sideMoves.filter { phases[it.ply] == PHASE_MIDDLEGAME }
+        val endgame = sideMoves.filter { phases[it.ply] == PHASE_ENDGAME }
         val worst = sideMoves
             .filter { it.label in MoveLabel.ERRORS }
             .sortedWith(compareByDescending<MoveAnalysis> { it.winDrop }.thenBy { it.ply })
@@ -193,8 +257,12 @@ object AnalysisLogic {
             side = side,
             accuracy = accuracy,
             labelCounts = counts,
-            criticalCount = if (critical) 1 else 0,
-            phases = PhaseStats(opening, middlegame, endgame),
+            criticalCount = sideMoves.count { it.critical },
+            phases = PhaseStats(
+                opening = phaseStatFor(opening),
+                middlegame = phaseStatFor(middlegame),
+                endgame = phaseStatFor(endgame),
+            ),
             worstMoves = worst,
         )
     }

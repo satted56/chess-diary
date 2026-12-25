@@ -161,16 +161,26 @@ class AnalysisLogicTest {
 
     @Test
     fun summaryCountsLabelsPhasesAndWorstMoves() {
+        val middlegameFen = ChessBoard.START_FEN
+        val endgameFen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"
         val moves = listOf(
-            move(1, 1, SIDE_WHITE, "e4", MoveLabel.BEST, 100.0, 0.0),
-            move(2, 1, SIDE_BLACK, "e5", MoveLabel.GOOD, 90.0, 2.0),
+            move(1, 1, SIDE_WHITE, "e4", MoveLabel.BOOK, 100.0, 0.0),
+            move(2, 1, SIDE_BLACK, "e5", MoveLabel.BOOK, 90.0, 0.0),
             move(3, 2, SIDE_WHITE, "Qh5", MoveLabel.INACCURACY, 70.0, 6.0),
             move(4, 2, SIDE_BLACK, "Nc6", MoveLabel.MISTAKE, 70.0, 11.0),
-            move(5, 10, SIDE_WHITE, "Bc4", MoveLabel.MISTAKE, 60.0, 12.0),
-            move(6, 11, SIDE_BLACK, "Nf6", MoveLabel.BLUNDER, 20.0, 30.0),
-            move(7, 25, SIDE_WHITE, "Qxf7", MoveLabel.BLUNDER, 10.0, 40.0),
-            move(8, 35, SIDE_WHITE, "Ke2", MoveLabel.MISTAKE, 50.0, 15.5),
+            move(5, 3, SIDE_WHITE, "Bc4", MoveLabel.MISTAKE, 60.0, 12.0),
+            move(6, 3, SIDE_BLACK, "Nf6", MoveLabel.BLUNDER, 20.0, 30.0),
+            move(7, 4, SIDE_WHITE, "Qxf7", MoveLabel.BLUNDER, 10.0, 40.0),
+            move(8, 4, SIDE_BLACK, "Kf8", MoveLabel.GOOD, 90.0, 2.0),
+            move(9, 5, SIDE_WHITE, "Ke2", MoveLabel.MISTAKE, 50.0, 15.5, critical = true),
         )
+        val frames = buildList {
+            add(ReviewFrame(0, ChessBoard.START_FEN, null, "0.00", 50.0, null))
+            for (ply in 1..9) {
+                val fen = if (ply <= 5) middlegameFen else endgameFen
+                add(ReviewFrame(ply, fen, null, "0.00", 50.0, null))
+            }
+        }
         val result = AnalysisResult(
             id = "test",
             source = "PGN",
@@ -182,27 +192,120 @@ class AnalysisLogicTest {
             pgn = "",
             perspective = SIDE_WHITE,
             depth = 12,
-            frames = listOf(ReviewFrame(0, ChessBoard.START_FEN, null, "0.00", 50.0, null)),
+            frames = frames,
             moves = moves,
             createdAt = 0,
         )
 
         val white = AnalysisLogic.summaryFor(result, SIDE_WHITE)
-        assertEquals(1, white.labelCounts[MoveLabel.BEST])
+        assertEquals(1, white.labelCounts[MoveLabel.BOOK])
+        assertEquals(0, white.labelCounts[MoveLabel.BEST])
         assertEquals(0, white.labelCounts[MoveLabel.GOOD])
         assertEquals(1, white.labelCounts[MoveLabel.INACCURACY])
         assertEquals(2, white.labelCounts[MoveLabel.MISTAKE])
         assertEquals(1, white.labelCounts[MoveLabel.BLUNDER])
+        assertEquals(1, white.criticalCount)
         assertEquals((100.0 + 70.0 + 60.0 + 10.0 + 50.0) / 5.0, white.accuracy!!, 1e-9)
-        assertEquals(1, white.phases.opening) // Bc4 at move 10
-        assertEquals(1, white.phases.middlegame) // Qxf7 at move 25
-        assertEquals(1, white.phases.endgame) // Ke2 at move 35
+        // Opening = book move e4.
+        assertEquals(1, white.phases.opening.moves)
+        assertEquals(100.0, white.phases.opening.accuracy!!, 1e-9)
+        // Middlegame = non-book moves while more than 6 Q/R/B/N remain.
+        assertEquals(2, white.phases.middlegame.moves)
+        assertEquals(65.0, white.phases.middlegame.accuracy!!, 1e-9)
+        assertEquals(1, white.phases.middlegame.mistakes)
+        assertEquals(0, white.phases.middlegame.blunders)
+        // Endgame starts when <= 6 Q/R/B/N remain (ply 6).
+        assertEquals(2, white.phases.endgame.moves)
+        assertEquals(30.0, white.phases.endgame.accuracy!!, 1e-9)
+        assertEquals(1, white.phases.endgame.mistakes)
+        assertEquals(1, white.phases.endgame.blunders)
         assertEquals(listOf(40.0, 15.5, 12.0, 6.0), white.worstMoves.map { it.winDrop })
 
         val black = AnalysisLogic.summaryFor(result, SIDE_BLACK)
-        assertEquals((90.0 + 70.0 + 20.0) / 3.0, black.accuracy!!, 1e-9)
-        assertEquals(1, black.phases.opening) // Nc6 at move 2
-        assertEquals(1, black.phases.middlegame) // Nf6 at move 11
+        assertEquals((90.0 + 70.0 + 20.0 + 90.0) / 4.0, black.accuracy!!, 1e-9)
+        assertEquals(1, black.phases.opening.moves)
+        assertEquals(1, black.phases.middlegame.moves)
+        assertEquals(1, black.phases.middlegame.mistakes)
+        assertEquals(2, black.phases.endgame.moves)
+        assertEquals(55.0, black.phases.endgame.accuracy!!, 1e-9)
+        assertEquals(0, black.phases.endgame.mistakes)
+        assertEquals(1, black.phases.endgame.blunders)
+    }
+
+    @Test
+    fun unreachedPhaseHasNoMovesOrAccuracy() {
+        val result = AnalysisResult(
+            id = "short",
+            source = "PGN",
+            title = "Short",
+            whiteName = "White",
+            blackName = "Black",
+            result = "*",
+            playedAt = 0,
+            pgn = "",
+            perspective = SIDE_WHITE,
+            depth = 12,
+            frames = listOf(
+                ReviewFrame(0, ChessBoard.START_FEN, null, "0.00", 50.0, null),
+                ReviewFrame(1, ChessBoard.START_FEN, null, "0.00", 50.0, null),
+            ),
+            moves = listOf(move(1, 1, SIDE_WHITE, "e4", MoveLabel.BOOK, 100.0, 0.0)),
+            createdAt = 0,
+        )
+        val white = AnalysisLogic.summaryFor(result, SIDE_WHITE)
+        assertTrue(white.phases.opening.reached)
+        assertTrue(!white.phases.middlegame.reached)
+        assertNull(white.phases.middlegame.accuracy)
+        assertTrue(!white.phases.endgame.reached)
+        assertEquals(14, AnalysisLogic.majorMinorPieceCount(ChessBoard.START_FEN))
+        assertEquals(0, AnalysisLogic.majorMinorPieceCount("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"))
+    }
+
+    @Test
+    fun criticalMoveRequiresBestMoveAndClearlyWorseAlternative() {
+        val before = WhiteEval(
+            cp = 0,
+            mate = null,
+            bestMoveUci = "e2e4",
+            depth = 12,
+            secondWinPct = 45.0,
+        )
+        val after = WhiteEval(cp = 35, mate = null, bestMoveUci = "e7e5", depth = 12)
+        val critical = AnalysisLogic.assessMove(SIDE_WHITE, "e2e4", before, after)
+        assertTrue(critical.critical)
+        assertTrue(!AnalysisLogic.assessMove(SIDE_WHITE, "d2d4", before, after).critical)
+
+        val closeBefore = before.copy(secondWinPct = 47.0)
+        assertTrue(!AnalysisLogic.assessMove(SIDE_WHITE, "e2e4", closeBefore, after).critical)
+
+        val blackBefore = WhiteEval(
+            cp = -300,
+            mate = null,
+            bestMoveUci = "e7e5",
+            depth = 12,
+            secondWinPct = 30.0,
+        )
+        val blackAfter = WhiteEval(cp = -250, mate = null, bestMoveUci = "d2d4", depth = 12)
+        val blackCritical = AnalysisLogic.assessMove(SIDE_BLACK, "e7e5", blackBefore, blackAfter)
+        assertTrue(blackCritical.critical)
+    }
+
+    @Test
+    fun secondBestEvaluationIsConvertedToWhitePerspective() {
+        val eval = AnalysisLogic.whiteEvalFromUci(
+            UciEvaluation(
+                cp = 150,
+                mate = null,
+                bestMoveUci = "e7e5",
+                pv = emptyList(),
+                depth = 12,
+                secondCp = 100,
+                secondPv = listOf("d7d5"),
+            ),
+            whiteToMove = false,
+        )
+        assertEquals(-150, eval.cp)
+        assertEquals(AnalysisLogic.winPctWhite(-100), eval.secondWinPct!!, 1e-9)
     }
 
     @Test
@@ -225,6 +328,7 @@ class AnalysisLogicTest {
         label: String,
         accuracy: Double,
         drop: Double,
+        critical: Boolean = false,
     ) = MoveAnalysis(
         ply = ply,
         moveNumber = number,
@@ -239,5 +343,6 @@ class AnalysisLogicTest {
         evalText = "0.00",
         bestWasUci = "e2e4",
         bestWasSan = "e4",
+        critical = critical,
     )
 }

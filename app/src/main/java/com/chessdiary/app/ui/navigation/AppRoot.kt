@@ -52,11 +52,13 @@ import com.chessdiary.app.ui.screens.BoardSetupScreen
 import com.chessdiary.app.ui.screens.HomeScreen
 import com.chessdiary.app.ui.screens.LibraryScreen
 import com.chessdiary.app.ui.screens.ReviewScreen
+import com.chessdiary.app.ui.screens.SummaryScreen
 import com.chessdiary.app.ui.theme.BoardSkins
 import com.chessdiary.app.ui.theme.CDTheme
 
 private val ROOT_ROUTES = setOf("home", "board", "library")
 private const val GAME_ROUTE = "board/play"
+private const val SUMMARY_ROUTE = "summary/{gameId}"
 private const val REVIEW_ROUTE = "review/{gameId}"
 
 @Composable
@@ -107,7 +109,7 @@ fun ChessDiaryAppRoot(
         val state = analysisState
         if (state is AnalysisState.Completed) {
             viewModel.onAnalysisCompletedHandled()
-            navController.navigate(REVIEW_ROUTE) {
+            navController.navigate("summary/${state.gameId}") {
                 launchSingleTop = true
             }
         }
@@ -243,14 +245,33 @@ fun ChessDiaryAppRoot(
             composable("library") {
                 LibraryScreen(
                     games = savedGames,
-                    onOpen = { id -> navController.navigate("review/$id") },
+                    onOpen = { id -> navController.navigate("summary/$id") },
                     onDelete = viewModel::deleteSavedGame,
                     onGoHome = { navigateToRoot("home") },
                 )
             }
 
             composable(
-                route = "review/{gameId}",
+                route = SUMMARY_ROUTE,
+                arguments = listOf(navArgument("gameId") { type = NavType.StringType }),
+            ) { entry ->
+                val gameId = entry.arguments?.getString("gameId").orEmpty()
+                val gameFlow = remember(gameId) { viewModel.savedGameFlow(gameId) }
+                val game by gameFlow.collectAsStateWithLifecycle(initialValue = null)
+                SummaryScreen(
+                    game = game,
+                    onStartReview = {
+                        navController.navigate("review/$gameId") {
+                            launchSingleTop = true
+                        }
+                    },
+                    onBack = { navController.popBackStack() },
+                    onOpenSettings = { showSettings = true },
+                )
+            }
+
+            composable(
+                route = REVIEW_ROUTE,
                 arguments = listOf(navArgument("gameId") { type = NavType.StringType }),
             ) { entry ->
                 val gameId = entry.arguments?.getString("gameId").orEmpty()
@@ -264,6 +285,13 @@ fun ChessDiaryAppRoot(
                     onRequestReviewEval = viewModel::requestReviewEval,
                     onStopReviewEval = viewModel::stopReviewEval,
                     onBack = { navController.popBackStack() },
+                    onOpenSummary = {
+                        if (!navController.popBackStack()) {
+                            navController.navigate("summary/$gameId") {
+                                launchSingleTop = true
+                            }
+                        }
+                    },
                     onOpenSettings = { showSettings = true },
                 )
             }

@@ -61,6 +61,8 @@ data class MoveAnalysis(
     val bestWasSan: String? = null,
     val openingName: String? = null,
     val openingEco: String? = null,
+    /** True when the mover played the engine's best move and every alternative was an inaccuracy or worse. */
+    val critical: Boolean = false,
 )
 
 @Serializable
@@ -95,10 +97,19 @@ data class AnalysisResult(
     val createdAt: Long,
 )
 
+data class PhaseStat(
+    val moves: Int = 0,
+    val accuracy: Double? = null,
+    val mistakes: Int = 0,
+    val blunders: Int = 0,
+) {
+    val reached: Boolean get() = moves > 0
+}
+
 data class PhaseStats(
-    val opening: Int = 0,
-    val middlegame: Int = 0,
-    val endgame: Int = 0,
+    val opening: PhaseStat = PhaseStat(),
+    val middlegame: PhaseStat = PhaseStat(),
+    val endgame: PhaseStat = PhaseStat(),
 )
 
 data class SideSummary(
@@ -124,17 +135,6 @@ object AnalysisCodec {
             val fixedLabel = MoveLabel.normalize(move.label)
             if (fixedLabel == move.label) move else move.copy(label = fixedLabel)
         }
-        // Critical = the side found the only good (excellent or better) move
-        var countExcellenceOrBetter = 0
-        for (move in normalized) {
-            if (move.label == MoveLabel.EXCELLENT || move.label == MoveLabel.BEST) {
-                countExcellenceOrBetter++
-            }
-        }
-        val isCritical = countExcellenceOrBetter <= 1
-        return if (normalized == decoded.moves) decoded else decoded.copy(
-            moves = normalized,
-            criticalCount = if (isCritical) 1 else 0,
-        )
+        return if (normalized == decoded.moves) decoded else decoded.copy(moves = normalized)
     }
 }

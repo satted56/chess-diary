@@ -62,6 +62,7 @@ class GameAnalyzer(
                 bestWasSan = bestWasSan,
                 openingName = opening?.name,
                 openingEco = opening?.eco,
+                critical = score.critical,
             )
             moves.add(analysis)
             frames.add(
@@ -96,13 +97,14 @@ class GameAnalyzer(
             frames = frames,
             moves = moves,
             engineName = engine.engineName,
+            criticalCount = moves.count { it.critical },
             createdAt = System.currentTimeMillis(),
         )
     }
 
     private fun evaluate(board: ChessBoard, depth: Int): WhiteEval {
         AnalysisLogic.terminalWhiteEval(board)?.let { return it }
-        val uci = engine.evaluate(board.toFen(), depth)
+        val uci = engine.evaluate(board.toFen(), depth, multiPv = 2)
         return AnalysisLogic.whiteEvalFromUci(uci, whiteToMove = board.sideToMove == 'w')
     }
 

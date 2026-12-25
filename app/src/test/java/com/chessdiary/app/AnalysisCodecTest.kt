@@ -45,6 +45,7 @@ class AnalysisCodecTest {
                 evalText = "+0.15",
                 bestWasUci = "e2e4",
                 bestWasSan = "e4",
+                critical = true,
             )
         ),
         engineName = "Stockfish 19",
@@ -63,5 +64,14 @@ class AnalysisCodecTest {
     fun ignoresUnknownFieldsForForwardCompatibility() {
         val json = AnalysisCodec.encode(sample).dropLast(1) + ",\"futureField\":{\"a\":1}}"
         assertEquals(sample, AnalysisCodec.decode(json))
+    }
+
+    @Test
+    fun normalizesLegacyLabelsWithoutChangingCriticalCount() {
+        val legacy = sample.copy(moves = sample.moves.map { it.copy(label = "Brilliant") })
+        val decoded = AnalysisCodec.decode(AnalysisCodec.encode(legacy))
+        assertEquals(MoveLabel.BEST, decoded.moves.single().label)
+        assertTrue(decoded.moves.single().critical)
+        assertEquals(0, decoded.criticalCount)
     }
 }
