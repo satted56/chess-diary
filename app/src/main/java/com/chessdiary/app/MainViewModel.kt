@@ -25,7 +25,10 @@ import com.chessdiary.app.analysis.parseSquare
 import com.chessdiary.app.data.ChessComClient
 import com.chessdiary.app.data.FetchedGame
 import com.chessdiary.app.data.db.SavedGameEntity
+import com.chessdiary.app.engine.MoveChoiceCandidate
 import com.chessdiary.app.engine.UciEngine
+import com.chessdiary.app.engine.findMateInOne
+import com.chessdiary.app.engine.selectSoftmaxMove
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -50,12 +53,13 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.Random
 import java.util.concurrent.Executors
 
 const val BOARD_MODE_ENGINE = "engine"
 const val BOARD_MODE_HUMAN = "human"
 const val MIN_BOARD_ELO = 800
-const val MAX_BOARD_ELO = 2500
+const val MAX_BOARD_ELO = 3190
 const val BOARD_ELO_STEP = 50
 const val DEFAULT_BOARD_ELO = 1800
 
@@ -155,6 +159,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val chessComClient = ChessComClient()
     private val moveFeedback = MoveFeedback(application)
     private val haptics = HapticManager(application, { _hapticsEnabled.value })
+    private val random = Random()
 
     private val _chessCom = MutableStateFlow(
         ChessComUiState(username = prefs.getString(KEY_CHESS_COM_USER, "").orEmpty())
@@ -999,16 +1004,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
+        val engineTurn = state.mode == BOARD_MODE_ENGINE && sideToMove(board) != state.playerSide
+        if (engineTurn) {
+            findMateInOne(board)?.let { mateMove ->
+                val whiteMate = board.sideToMove == 'w'
+                _board.update {
+                    if (it.board.toFen() == fen) {
+                        it.copy(
+                            liveEval = BoardEval(
+                                fen = fen,
+                                evalText = if (whiteMate) "M1" else "-M1",
+                                winWhite = if (whiteMate) 100.0 else 0.0,
+                                bestMoveUci = mateMove.uci(),
+                                depth = 0,
+                                terminal = false,
+                            ),
+                            evaluating = false,
+                            error = null,
+                        )
+                    } else {
+                        it
+                    }
+                }
+                queueEngineMove(fen, mateMove.uci())
+                return
+            }
+        }
         _board.update {
             if (it.board.toFen() == fen) it.copy(evaluating = true, error = null) else it
         }
-        val engineTurn = state.mode == BOARD_MODE_ENGINE && sideToMove(board) != state.playerSide
-        val eloLimit = if (engineTurn) state.engineElo else null
+        val elo = state.engineElo
+        val searchDepth = _engineDepth.value
         liveEvalJob = viewModelScope.launch {
             try {
-                val evaluation = onEngine { engine.evaluate(fen, _engineDepth.value, eloLimit) }
+                val search = onEngine {
+                    when {
+                        !engineTurn -> engine.evaluate(fen, searchDepth)
+                        elo >= UciEngine.MIN_UCI_ELO -> engine.evaluate(
+                            fen = fen,
+                            eloLimit = elo,
+                            movetimeMs = UciEngine.STRENGTH_MOVETIME_MS,
+                        )
+                        else -> engine.evaluate(
+                            fen = fen,
+                            depth = searchDepth,
+                            multiPv = UciEngine.MAX_MULTIPV,
+                        )
+                    }
+                }
                 if (_analysisState.value is AnalysisState.Running) return@launch
-                val white = AnalysisLogic.whiteEvalFromUci(evaluation, whiteToMove = board.sideToMove == 'w')
+                val white = AnalysisLogic.whiteEvalFromUci(search, whiteToMove = board.sideToMove == 'w')
                 _board.update { current ->
                     if (current.board.toFen() == fen) {
                         current.copy(
@@ -1031,7 +1076,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     current.mode == BOARD_MODE_ENGINE &&
                     sideToMove(current.board) != current.playerSide
                 ) {
-                    queueEngineMove(fen, white.bestMoveUci)
+                    val moveUci = if (elo >= UciEngine.MIN_UCI_ELO) {
+                        search.bestMoveUci
+                    } else {
+                        val candidates = search.lines.mapNotNull { line ->
+                            line.pv.firstOrNull()?.let { uci ->
+                                MoveChoiceCandidate(uci = uci, cp = line.cp, mate = line.mate)
+                            }
+                        }
+                        selectSoftmaxMove(candidates, elo, random.nextDouble()) ?: search.bestMoveUci
+                    }
+                    queueEngineMove(fen, moveUci)
                 }
             } catch (ce: CancellationException) {
                 throw ce

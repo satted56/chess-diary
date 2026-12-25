@@ -29,6 +29,7 @@ Grab the latest APK from the **[Releases page](https://github.com/satted56/chess
   - bundled CC0 opening book from `lichess-org/chess-openings` for Book labels and opening names.
   - phases use book moves for the opening and start the endgame once six or fewer queens/rooks/bishops/knights remain.
 - Analysis runs on-device in a bundled arm64 Stockfish process and can be cancelled.
+- Board Stockfish levels use `UCI_LimitStrength` + `UCI_Elo` with a 1-second movetime at 1320+ Elo; below 1320 it searches MultiPV 8 and picks by softmax on centipawn loss. Temperatures live in `BOARD_SOFTMAX_TEMPERATURES` in `app/src/main/java/com/chessdiary/app/engine/EngineStrength.kt`. Analysis always runs at full strength, and mate in 1 is always played.
 - Analysed games are stored locally in Room.
 - Classic black-and-white board with a white coordinate frame; moves played on the interactive board give a slight vibration and move-specific sound effects.
 - Light and dark themes use a minimal white / near-black design with Inter, pill buttons and thin borders.

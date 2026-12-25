@@ -116,6 +116,40 @@ class UciEngineTest {
         }
     }
 
+
+    @Test
+    fun multiPvEightReturnsScoredCandidates() {
+        val engine = UciEngine(binary, timeoutMs = 30_000)
+        try {
+            val eval = engine.evaluate(ChessBoard.START_FEN, depth = 6, multiPv = 8)
+            assertTrue(eval.lines.size >= 2)
+            assertTrue(eval.lines.all { it.pv.isNotEmpty() })
+            assertNotNull(eval.bestMoveUci)
+        } finally {
+            engine.close()
+        }
+    }
+
+    @Test
+    fun strengthLimitedSearchUsesMovetimeAndFullStrengthCanFollow() {
+        val engine = UciEngine(binary, timeoutMs = 30_000)
+        try {
+            val limited = engine.evaluate(
+                ChessBoard.START_FEN,
+                eloLimit = 1500,
+                movetimeMs = 1000,
+            )
+            assertNotNull(limited.bestMoveUci)
+            assertTrue(limited.depth >= 1)
+            val analysis = engine.evaluate(ChessBoard.START_FEN, depth = 6, multiPv = 2)
+            assertNotNull(analysis.bestMoveUci)
+            assertNotNull(analysis.cp)
+            assertTrue(analysis.secondCp != null || analysis.secondMate != null)
+        } finally {
+            engine.close()
+        }
+    }
+
     @Test
     fun cancellationStopsSearchAndEngineRecovers() {
         runBlocking {

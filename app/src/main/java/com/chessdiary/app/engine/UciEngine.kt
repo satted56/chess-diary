@@ -10,7 +10,14 @@ import java.io.OutputStreamWriter
 import java.util.concurrent.CancellationException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
+
+data class UciLine(
+    val multipv: Int,
+    val cp: Int?,
+    val mate: Int?,
+    val pv: List<String>,
+    val depth: Int,
+)
 
 data class UciEvaluation(
     val cp: Int?,
@@ -21,6 +28,7 @@ data class UciEvaluation(
     val secondCp: Int? = null,
     val secondMate: Int? = null,
     val secondPv: List<String> = emptyList(),
+    val lines: List<UciLine> = emptyList(),
 )
 
 class EngineException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -57,32 +65,45 @@ class UciEngine(
     var uciEloMax: Int = MAX_UCI_ELO
         private set
 
-    @Volatile
-    private var skillMin: Int = 0
-
-    @Volatile
-    private var skillMax: Int = 20
-
     private var activeMultiPv: Int = 1
 
+    private var activeLimitStrength: Boolean = false
+
+    private var activeElo: Int? = null
+
+    /**
+     * Full-strength depth search by default. If [eloLimit] is set, the search uses
+     * only UCI_LimitStrength + UCI_Elo with a fixed movetime and no depth cap.
+     * Passing [movetimeMs] explicitly can also time-limit a full-strength search.
+     */
     fun evaluate(
         fen: String,
         depth: Int = DEFAULT_DEPTH,
         eloLimit: Int? = null,
         multiPv: Int = 1,
+        movetimeMs: Long? = null,
     ): UciEvaluation {
         val active = ensureStarted()
         val requestedDepth = depth.coerceIn(1, 40)
-        val requestedMultiPv = multiPv.coerceIn(1, 5)
+        val requestedMultiPv = multiPv.coerceIn(1, MAX_MULTIPV)
+        val effectiveMovetime = when {
+            movetimeMs != null -> movetimeMs.coerceAtLeast(1L)
+            eloLimit != null -> STRENGTH_MOVETIME_MS
+            else -> null
+        }
         try {
             active.drainAvailable()
-            val effectiveDepth = applyStrength(active, eloLimit, requestedDepth)
+            applyStrength(active, eloLimit)
             if (activeMultiPv != requestedMultiPv) {
                 active.send("setoption name MultiPV value $requestedMultiPv")
                 activeMultiPv = requestedMultiPv
             }
             active.send("position fen $fen")
-            active.send("go depth $effectiveDepth")
+            if (effectiveMovetime != null) {
+                active.send("go movetime $effectiveMovetime")
+            } else {
+                active.send("go depth $requestedDepth")
+            }
             return readSearch(active)
         } catch (e: InterruptedException) {
             abortSearch(active)
@@ -127,21 +148,17 @@ class UciEngine(
                     uciEloMin = option.min
                     uciEloMax = option.max
                 }
-            options.firstOrNull { it.name.equals("Skill Level", ignoreCase = true) }
-                ?.takeIf { it.min <= it.max }
-                ?.let { option ->
-                    skillMin = option.min
-                    skillMax = option.max
-                }
             created.send("setoption name Threads value 1")
             created.send("setoption name Hash value $hashMb")
-            created.send("setoption name Skill Level value $skillMax")
+            created.send("setoption name UCI_LimitStrength value false")
             created.send("isready")
             created.readUntil("readyok", START_TIMEOUT_MS)
             created.send("ucinewgame")
             created.send("isready")
             created.readUntil("readyok", START_TIMEOUT_MS)
             activeMultiPv = 1
+            activeLimitStrength = false
+            activeElo = null
             session = created
             return created
         } catch (e: InterruptedException) {
@@ -155,44 +172,29 @@ class UciEngine(
     }
 
     /**
-     * Applies Stockfish strength settings before a search. At or above the engine's
-     * advertised UCI_Elo minimum we use UCI_LimitStrength + UCI_Elo. Below the minimum
-     * (for example 800 Elo on a modern Stockfish whose UCI_Elo floor is 1320) we use
-     * a low Skill Level plus a capped search depth; those low values are approximate.
+     * Strength-limited board searches use only UCI_LimitStrength + UCI_Elo. Analysis
+     * and review pass eloLimit = null, which switches limiting off for full strength.
      */
-    private fun applyStrength(active: Session, eloLimit: Int?, requestedDepth: Int): Int {
+    private fun applyStrength(active: Session, eloLimit: Int?) {
         if (eloLimit == null) {
-            active.send("setoption name UCI_LimitStrength value false")
-            active.send("setoption name Skill Level value $skillMax")
-            return requestedDepth
+            if (activeLimitStrength) {
+                active.send("setoption name UCI_LimitStrength value false")
+                activeLimitStrength = false
+            }
+            return
         }
-        val minimum = uciEloMin
-        return if (eloLimit >= minimum) {
+        val minimum = maxOf(MIN_UCI_ELO, uciEloMin)
+        val maximum = minOf(MAX_UCI_ELO, uciEloMax).coerceAtLeast(minimum)
+        val clampedElo = eloLimit.coerceIn(minimum, maximum)
+        if (!activeLimitStrength) {
             active.send("setoption name UCI_LimitStrength value true")
-            active.send("setoption name UCI_Elo value ${eloLimit.coerceIn(minimum, uciEloMax)}")
-            // Reset any low skill setting left over from a below-minimum game.
-            active.send("setoption name Skill Level value $skillMax")
-            requestedDepth
-        } else {
-            active.send("setoption name UCI_LimitStrength value false")
-            active.send("setoption name Skill Level value ${lowSkillLevel(eloLimit, minimum)}")
-            minOf(requestedDepth, lowDepthLimit(eloLimit, minimum))
+            activeLimitStrength = true
+        }
+        if (activeElo != clampedElo) {
+            active.send("setoption name UCI_Elo value $clampedElo")
+            activeElo = clampedElo
         }
     }
-
-    private fun lowProgress(elo: Int, minimum: Int): Float {
-        val span = (minimum - LOWEST_GAME_ELO).coerceAtLeast(1)
-        return ((elo - LOWEST_GAME_ELO).coerceIn(0, span)).toFloat() / span.toFloat()
-    }
-
-    private fun lowSkillLevel(elo: Int, minimum: Int): Int {
-        val weakTop = minOf(skillMax, skillMin + 4)
-        val skill = skillMin + ((weakTop - skillMin) * lowProgress(elo, minimum)).roundToInt()
-        return skill.coerceIn(skillMin, skillMax)
-    }
-
-    private fun lowDepthLimit(elo: Int, minimum: Int): Int =
-        (1 + (lowProgress(elo, minimum) * 5f).roundToInt()).coerceIn(1, 6)
 
     private fun parseSpinOption(line: String): SpinOption? {
         if (!line.startsWith("option ")) return null
@@ -226,21 +228,8 @@ class UciEngine(
     )
 
     private fun readSearch(active: Session): UciEvaluation {
-        var exactCp: Int? = null
-        var exactMate: Int? = null
-        var exactScore = false
-        var fallbackCp: Int? = null
-        var fallbackMate: Int? = null
-        var fallbackScore = false
-        var secondExactCp: Int? = null
-        var secondExactMate: Int? = null
-        var secondExactScore = false
-        var secondFallbackCp: Int? = null
-        var secondFallbackMate: Int? = null
-        var secondFallbackScore = false
+        val states = HashMap<Int, SearchLineState>()
         var reachedDepth = 0
-        var pv: List<String> = emptyList()
-        var secondPv: List<String> = emptyList()
         var bestMove: String? = null
         var sawBestMove = false
 
@@ -256,34 +245,21 @@ class UciEngine(
             }
             if (line.startsWith("info ") && line.contains(" score ")) {
                 val parsed = parseInfoLine(line)
-                if (parsed.multipv <= 1) {
-                    if (parsed.hasScore) {
-                        if (parsed.exact) {
-                            exactScore = true
-                            exactCp = parsed.cp
-                            exactMate = parsed.mate
-                        } else if (!fallbackScore) {
-                            fallbackScore = true
-                            fallbackCp = parsed.cp
-                            fallbackMate = parsed.mate
-                        }
+                val state = states.getOrPut(parsed.multipv.coerceAtLeast(1)) { SearchLineState() }
+                if (parsed.hasScore) {
+                    if (parsed.exact) {
+                        state.exactScore = true
+                        state.exactCp = parsed.cp
+                        state.exactMate = parsed.mate
+                    } else if (!state.fallbackScore) {
+                        state.fallbackScore = true
+                        state.fallbackCp = parsed.cp
+                        state.fallbackMate = parsed.mate
                     }
-                    if (parsed.pv.isNotEmpty()) pv = parsed.pv
-                } else if (parsed.multipv == 2) {
-                    if (parsed.hasScore) {
-                        if (parsed.exact) {
-                            secondExactScore = true
-                            secondExactCp = parsed.cp
-                            secondExactMate = parsed.mate
-                        } else if (!secondFallbackScore) {
-                            secondFallbackScore = true
-                            secondFallbackCp = parsed.cp
-                            secondFallbackMate = parsed.mate
-                        }
-                    }
-                    if (parsed.pv.isNotEmpty()) secondPv = parsed.pv
                 }
+                if (parsed.depth > state.depth) state.depth = parsed.depth
                 if (parsed.depth > reachedDepth) reachedDepth = parsed.depth
+                if (parsed.pv.isNotEmpty()) state.pv = parsed.pv
             } else if (line.startsWith("bestmove")) {
                 val token = line.removePrefix("bestmove").trim().split(" ").firstOrNull().orEmpty()
                 bestMove = token.takeIf { it.isNotEmpty() && it != "(none)" && it != "0000" }
@@ -293,23 +269,46 @@ class UciEngine(
         }
 
         if (!sawBestMove) throw EngineException("Stockfish returned no best move")
-        val hasScore = exactScore || fallbackScore
-        val cp = if (exactScore) exactCp else fallbackCp
-        val mate = if (exactScore) exactMate else fallbackMate
-        val secondHasScore = secondExactScore || secondFallbackScore
-        val secondCp = if (secondExactScore) secondExactCp else secondFallbackCp
-        val secondMate = if (secondExactScore) secondExactMate else secondFallbackMate
+        val lines = states.entries
+            .sortedBy { it.key }
+            .mapNotNull { (multipv, state) ->
+                if (state.pv.isEmpty()) return@mapNotNull null
+                val hasScore = state.exactScore || state.fallbackScore
+                val cp = if (state.exactScore) state.exactCp else state.fallbackCp
+                val mate = if (state.exactScore) state.exactMate else state.fallbackMate
+                UciLine(
+                    multipv = multipv,
+                    cp = if (hasScore && mate == null) (cp ?: 0) else null,
+                    mate = if (hasScore) mate else null,
+                    pv = state.pv,
+                    depth = state.depth,
+                )
+            }
+        val first = lines.firstOrNull { it.multipv == 1 } ?: lines.firstOrNull()
+        val second = lines.firstOrNull { it.multipv == 2 }
         return UciEvaluation(
-            cp = if (hasScore && mate == null) (cp ?: 0) else null,
-            mate = if (hasScore) mate else null,
+            cp = first?.cp,
+            mate = first?.mate,
             bestMoveUci = bestMove,
-            pv = pv,
+            pv = first?.pv.orEmpty(),
             depth = reachedDepth,
-            secondCp = if (secondHasScore && secondMate == null) (secondCp ?: 0) else null,
-            secondMate = if (secondHasScore) secondMate else null,
-            secondPv = secondPv,
+            secondCp = second?.cp,
+            secondMate = second?.mate,
+            secondPv = second?.pv.orEmpty(),
+            lines = lines,
         )
     }
+
+    private data class SearchLineState(
+        var exactCp: Int? = null,
+        var exactMate: Int? = null,
+        var exactScore: Boolean = false,
+        var fallbackCp: Int? = null,
+        var fallbackMate: Int? = null,
+        var fallbackScore: Boolean = false,
+        var depth: Int = 0,
+        var pv: List<String> = emptyList(),
+    )
 
     private fun abortSearch(active: Session) {
         runCatching { active.send("stop") }
@@ -483,9 +482,8 @@ class UciEngine(
         const val DEFAULT_DEPTH = 12
         const val MIN_UCI_ELO = 1320
         const val MAX_UCI_ELO = 3190
-
-        /** Lowest selectable board strength; values below the engine minimum are approximated. */
-        private const val LOWEST_GAME_ELO = 800
+        const val STRENGTH_MOVETIME_MS = 1000L
+        const val MAX_MULTIPV = 8
         private const val START_TIMEOUT_MS = 15_000L
         private const val ABORT_TIMEOUT_MS = 2_500L
         private const val EOF = "\u0000EOF"
