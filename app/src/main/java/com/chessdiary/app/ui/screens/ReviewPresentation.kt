@@ -27,3 +27,7 @@ internal fun enrichReviewMoves(result: AnalysisResult, openingBook: OpeningBook?
 internal fun openingNameFor(moves: List<MoveAnalysis>): String? =
     moves.lastOrNull { it.label == MoveLabel.BOOK && !it.openingName.isNullOrBlank() }?.openingName
         ?: moves.lastOrNull { !it.openingName.isNullOrBlank() }?.openingName
+
+/** Returns the next inaccuracy, mistake or blunder strictly after [safeIndex], for either side. */
+internal fun nextErrorPly(moves: List<MoveAnalysis>, safeIndex: Int): Int? =
+    moves.firstOrNull { it.ply > safeIndex && it.label in MoveLabel.ERRORS }?.ply

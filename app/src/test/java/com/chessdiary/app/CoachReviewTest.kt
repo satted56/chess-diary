@@ -5,7 +5,9 @@ import com.chessdiary.app.analysis.MoveAnalysis
 import com.chessdiary.app.analysis.MoveExplainer
 import com.chessdiary.app.analysis.MoveLabel
 import com.chessdiary.app.analysis.OpeningBook
+import com.chessdiary.app.analysis.SIDE_BLACK
 import com.chessdiary.app.analysis.SIDE_WHITE
+import com.chessdiary.app.ui.screens.nextErrorPly
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -103,6 +105,36 @@ class CoachReviewTest {
             ).short
         }.toSet()
         assertTrue("Expected varied coach phrasing", templates.size > 1)
+    }
+
+
+    @Test
+    fun nextErrorPlySkipsCleanMovesAndFindsBothSides() {
+        fun move(ply: Int, side: String, label: String) = MoveAnalysis(
+            ply = ply,
+            moveNumber = (ply + 1) / 2,
+            side = side,
+            san = "e4",
+            uci = "e2e4",
+            label = label,
+            accuracy = 90.0,
+            winDrop = 0.0,
+            winWhiteBefore = 50.0,
+            winWhiteAfter = 50.0,
+            evalText = "0.00",
+        )
+        val moves = listOf(
+            move(1, SIDE_WHITE, MoveLabel.BOOK),
+            move(2, SIDE_BLACK, MoveLabel.GOOD),
+            move(3, SIDE_WHITE, MoveLabel.INACCURACY),
+            move(4, SIDE_BLACK, MoveLabel.EXCELLENT),
+            move(5, SIDE_BLACK, MoveLabel.BLUNDER),
+            move(6, SIDE_WHITE, MoveLabel.MISTAKE),
+        )
+        assertEquals(3, nextErrorPly(moves, 0))
+        assertEquals(5, nextErrorPly(moves, 3))
+        assertEquals(6, nextErrorPly(moves, 5))
+        assertNull(nextErrorPly(moves, 6))
     }
 
     @Test

@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,7 +74,7 @@ import com.chessdiary.app.ui.components.CircleIconButton
 import com.chessdiary.app.ui.components.MinimalTopBar
 import com.chessdiary.app.ui.components.OutlineCard
 import com.chessdiary.app.ui.components.PillButton
-import com.chessdiary.app.ui.components.displayResult
+import com.chessdiary.app.ui.components.ResultBadge
 import com.chessdiary.app.ui.theme.CDTheme
 import kotlinx.coroutines.delay
 
@@ -324,6 +325,8 @@ private fun CoachReviewContent(
         frameIndex = target
     }
 
+    val nextErrorPly = remember(moves, safeIndex) { nextErrorPly(moves, safeIndex) }
+
     Column(modifier = Modifier.fillMaxSize()) {
         CoachBubble(
             explanation = explanation,
@@ -334,6 +337,30 @@ private fun CoachReviewContent(
                 .padding(horizontal = 16.dp)
                 .padding(top = 4.dp),
         )
+        Spacer(Modifier.height(12.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            PlayerNamesRow(
+                result = result,
+                onFlip = { flipped = !flipped },
+            )
+            Spacer(Modifier.height(6.dp))
+            BoardWithEvalBar(
+                board = board,
+                flipped = flipped,
+                whiteWinPercent = whiteWinPercent,
+                lastMoveUci = frame.lastMoveUci,
+                lastMoveLabel = move?.label,
+                bestMoveUci = if (showBestArrow) bestArrowUci else null,
+                interactive = false,
+                frameless = true,
+                thinBar = true,
+            )
+        }
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
@@ -353,39 +380,6 @@ private fun CoachReviewContent(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "${result.title} · ${displayResult(result.result)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        CircleIconButton(
-                            icon = Icons.Rounded.ScreenRotation,
-                            contentDescription = "Flip board",
-                            onClick = { flipped = !flipped },
-                            size = 32.dp,
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    BoardWithEvalBar(
-                        board = board,
-                        flipped = flipped,
-                        whiteWinPercent = whiteWinPercent,
-                        lastMoveUci = frame.lastMoveUci,
-                        lastMoveLabel = move?.label,
-                        bestMoveUci = if (showBestArrow) bestArrowUci else null,
-                        interactive = false,
-                        frameless = true,
-                        thinBar = true,
-                    )
-                    Spacer(Modifier.height(8.dp))
                     MoveStrip(
                         moves = moves,
                         safeIndex = safeIndex,
@@ -399,20 +393,84 @@ private fun CoachReviewContent(
                             label = move?.label,
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    CoachBottomBar(
-                        explainExpanded = explainExpanded,
-                        showBestArrow = showBestArrow,
-                        bestEnabled = bestArrowUci != null,
-                        nextEnabled = safeIndex < maxFrame,
-                        onSummary = onOpenSummary,
-                        onExplain = { explainExpanded = !explainExpanded },
-                        onBest = { showBestArrow = !showBestArrow },
-                        onNext = { jumpTo(safeIndex + 1) },
-                    )
                 }
             }
         }
+        CoachBottomBar(
+            explainExpanded = explainExpanded,
+            showBestArrow = showBestArrow,
+            bestEnabled = bestArrowUci != null,
+            nextLabel = if (nextErrorPly == null) "Summary done" else "Next",
+            nextEnabled = nextErrorPly != null,
+            onSummary = onOpenSummary,
+            onExplain = { explainExpanded = !explainExpanded },
+            onBest = { showBestArrow = !showBestArrow },
+            onNext = { nextErrorPly?.let(::jumpTo) },
+        )
+    }
+}
+
+@Composable
+private fun PlayerNamesRow(
+    result: AnalysisResult,
+    onFlip: () -> Unit,
+) {
+    val colors = CDTheme.colors
+    val whiteName = result.whiteName.ifBlank { "White" }
+    val blackName = result.blackName.ifBlank { "Black" }
+    val whiteMeta = result.whiteRating?.let { "White · $it" } ?: "White"
+    val blackMeta = result.blackRating?.let { "Black · $it" } ?: "Black"
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = whiteMeta,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = whiteName,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        ResultBadge(result = result.result)
+        Spacer(Modifier.width(8.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.End,
+        ) {
+            Text(
+                text = blackMeta,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+            )
+            Text(
+                text = blackName,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        CircleIconButton(
+            icon = Icons.Rounded.ScreenRotation,
+            contentDescription = "Flip board",
+            onClick = onFlip,
+            size = 32.dp,
+        )
     }
 }
 
@@ -680,17 +738,17 @@ private fun CoachBottomBar(
     explainExpanded: Boolean,
     showBestArrow: Boolean,
     bestEnabled: Boolean,
+    nextLabel: String,
     nextEnabled: Boolean,
     onSummary: () -> Unit,
     onExplain: () -> Unit,
     onBest: () -> Unit,
     onNext: () -> Unit,
 ) {
-    val colors = CDTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -699,29 +757,29 @@ private fun CoachBottomBar(
             active = false,
             enabled = true,
             onClick = onSummary,
-            modifier = Modifier.weight(1.15f),
+            modifier = Modifier.weight(1.0f),
         )
         CoachToggleButton(
             text = "Explain",
             active = explainExpanded,
             enabled = true,
             onClick = onExplain,
-            modifier = Modifier.weight(0.9f),
+            modifier = Modifier.weight(0.85f),
         )
         CoachToggleButton(
             text = "Best",
             active = showBestArrow,
             enabled = bestEnabled,
             onClick = onBest,
-            modifier = Modifier.weight(0.75f),
+            modifier = Modifier.weight(0.58f),
         )
         PillButton(
-            text = "Next",
+            text = nextLabel,
             onClick = onNext,
             enabled = nextEnabled,
-            modifier = Modifier.weight(1.1f),
+            modifier = Modifier.weight(1.65f),
             minHeight = 54.dp,
-            horizontalPadding = 12.dp,
+            horizontalPadding = 4.dp,
         )
     }
 }
