@@ -65,6 +65,7 @@ import com.chessdiary.app.ui.components.OutlineCard
 import com.chessdiary.app.ui.components.PillButton
 import com.chessdiary.app.ui.components.SectionLabel
 import com.chessdiary.app.ui.components.SegmentedControl
+import com.chessdiary.app.ui.components.isTablet
 import com.chessdiary.app.ui.theme.CDTheme
 import kotlin.math.roundToInt
 
@@ -106,6 +107,7 @@ fun BoardSetupScreen(
 ) {
     val colors = CDTheme.colors
     val view = LocalView.current
+    val contentMaxWidth = if (isTablet()) 720.dp else 640.dp
     var showCustomTimeDialog by remember { mutableStateOf(false) }
     var showCustomIncrementDialog by remember { mutableStateOf(false) }
     Box(
@@ -114,7 +116,7 @@ fun BoardSetupScreen(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 640.dp)
+                .widthIn(max = contentMaxWidth)
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .verticalScroll(rememberScrollState())

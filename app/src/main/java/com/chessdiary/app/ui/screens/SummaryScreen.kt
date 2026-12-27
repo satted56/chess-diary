@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -193,53 +195,106 @@ private fun SummaryContent(
     val black = remember(prepared) { AnalysisLogic.summaryFor(prepared, SIDE_BLACK) }
     val openingName = remember(prepared) { openingNameFor(prepared.moves) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-        ) {
-            Spacer(Modifier.height(8.dp))
-            PlayersCard(result = result, white = white, black = black)
-            Spacer(Modifier.height(12.dp))
-            OutlineCard(contentPadding = PaddingValues(16.dp)) {
-                SectionLabel("Opening")
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = openingName ?: "—",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.text,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            EvalGraphCard(frames = prepared.frames)
-            Spacer(Modifier.height(12.dp))
-            CountsCard(white = white, black = black)
-            Spacer(Modifier.height(12.dp))
-            PhasesCard(result = result, white = white, black = black)
-            Spacer(Modifier.height(16.dp))
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.background),
-        ) {
-            HorizontalDivider(thickness = 1.dp, color = colors.border)
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val twoPane = maxWidth >= 840.dp
+        Column(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                PillButton(
-                    text = "Start Review",
-                    onClick = onStartReview,
-                    modifier = Modifier.fillMaxWidth(),
-                    minHeight = 58.dp,
-                )
+                if (twoPane) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 1080.dp)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp),
+                    ) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                PlayersCard(result = result, white = white, black = black)
+                                OpeningCard(openingName = openingName)
+                                EvalGraphCard(frames = prepared.frames)
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CountsCard(white = white, black = black)
+                                PhasesCard(result = result, white = white, black = black)
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 760.dp)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                    ) {
+                        Spacer(Modifier.height(8.dp))
+                        PlayersCard(result = result, white = white, black = black)
+                        Spacer(Modifier.height(12.dp))
+                        OpeningCard(openingName = openingName)
+                        Spacer(Modifier.height(12.dp))
+                        EvalGraphCard(frames = prepared.frames)
+                        Spacer(Modifier.height(12.dp))
+                        CountsCard(white = white, black = black)
+                        Spacer(Modifier.height(12.dp))
+                        PhasesCard(result = result, white = white, black = black)
+                        Spacer(Modifier.height(16.dp))
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.background),
+            ) {
+                HorizontalDivider(thickness = 1.dp, color = colors.border)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PillButton(
+                        text = "Start Review",
+                        onClick = onStartReview,
+                        modifier = Modifier
+                            .widthIn(max = 520.dp)
+                            .fillMaxWidth(),
+                        minHeight = 58.dp,
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun OpeningCard(openingName: String?) {
+    val colors = CDTheme.colors
+    OutlineCard(contentPadding = PaddingValues(16.dp)) {
+        SectionLabel("Opening")
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = openingName ?: "—",
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.text,
+        )
     }
 }
 

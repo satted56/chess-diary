@@ -48,6 +48,7 @@ import com.chessdiary.app.analysis.ChessBoard
 import com.chessdiary.app.ui.components.ChessBoardView
 import com.chessdiary.app.ui.components.CircleIconButton
 import com.chessdiary.app.ui.components.PillButton
+import com.chessdiary.app.ui.components.isTablet
 import com.chessdiary.app.ui.theme.BoardSkin
 import com.chessdiary.app.ui.theme.CDTheme
 import kotlinx.coroutines.launch
@@ -88,6 +89,7 @@ private fun BoardPickerContent(
     onDismiss: () -> Unit,
 ) {
     val colors = CDTheme.colors
+    val tablet = isTablet()
     BackHandler(onBack = onDismiss)
     if (skins.isEmpty()) return
 
@@ -177,7 +179,11 @@ private fun BoardPickerContent(
                     .weight(1f)
                     .padding(vertical = 8.dp),
             ) {
-                val cardSize = minOf(maxWidth * 0.60f, maxHeight * 0.55f, 340.dp)
+                val cardSize = minOf(
+                    maxWidth * 0.60f,
+                    maxHeight * (if (tablet) 0.68f else 0.55f),
+                    if (tablet) 440.dp else 340.dp,
+                )
                 val spacing = cardSize * 0.35f
                 val spacingPx = with(LocalDensity.current) { spacing.toPx() }
 

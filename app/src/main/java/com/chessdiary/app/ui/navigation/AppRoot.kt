@@ -69,7 +69,6 @@ fun ChessDiaryAppRoot(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route ?: "home"
     val isRoot = route in ROOT_ROUTES
-    val isGame = route == GAME_ROUTE
 
     val chessCom by viewModel.chessCom.collectAsStateWithLifecycle()
     val pgn by viewModel.pgn.collectAsStateWithLifecycle()
@@ -153,11 +152,8 @@ fun ChessDiaryAppRoot(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .then(
-                    if (isGame) Modifier
-                    else Modifier.windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
-                    )
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
                 )
                 .imePadding(),
         ) {
