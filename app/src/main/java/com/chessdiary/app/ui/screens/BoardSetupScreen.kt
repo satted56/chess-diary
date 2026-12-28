@@ -65,6 +65,7 @@ import com.chessdiary.app.ui.components.OutlineCard
 import com.chessdiary.app.ui.components.PillButton
 import com.chessdiary.app.ui.components.SectionLabel
 import com.chessdiary.app.ui.components.SegmentedControl
+import com.chessdiary.app.ui.components.glassSurface
 import com.chessdiary.app.ui.components.isTablet
 import com.chessdiary.app.ui.theme.CDTheme
 import kotlin.math.roundToInt
@@ -373,13 +374,28 @@ private fun ChoiceChip(
     modifier: Modifier = Modifier,
 ) {
     val colors = CDTheme.colors
+    val glass = CDTheme.glassEnabled
     val shape = RoundedCornerShape(50)
     Box(
         modifier = modifier
             .height(40.dp)
-            .clip(shape)
-            .background(if (selected) colors.primary else colors.surfaceMuted)
-            .border(1.dp, if (selected) colors.primary else colors.border, shape)
+            .then(
+                if (glass) {
+                    if (selected) {
+                        Modifier
+                            .clip(shape)
+                            .background(colors.primary)
+                            .border(1.dp, colors.primary, shape)
+                    } else {
+                        Modifier.glassSurface(shape)
+                    }
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(if (selected) colors.primary else colors.surfaceMuted)
+                        .border(1.dp, if (selected) colors.primary else colors.border, shape)
+                }
+            )
             .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,

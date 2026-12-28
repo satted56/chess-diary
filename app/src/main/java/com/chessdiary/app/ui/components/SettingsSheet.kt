@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
@@ -50,11 +51,13 @@ fun SettingsSheet(
     hapticsEnabled: Boolean,
     engineDepth: Int,
     themeMode: String,
+    glassUiEnabled: Boolean,
     boardSkinName: String,
     onToggleSound: () -> Unit,
     onToggleHaptics: () -> Unit,
     onEngineDepthChange: (Int) -> Unit,
     onThemeModeChange: (String) -> Unit,
+    onToggleGlassUi: () -> Unit,
     onOpenBoardPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -196,6 +199,15 @@ fun SettingsSheet(
                         )
                     },
                 )
+
+            Spacer(Modifier.padding(top = 12.dp))
+            SettingsToggleRow(
+                icon = Icons.Rounded.AutoAwesome,
+                title = "Glass UI",
+                subtitle = "Frosted glass surfaces. Turn off for the classic look.",
+                checked = glassUiEnabled,
+                onCheckedChange = { onToggleGlassUi() },
+            )
 
             Spacer(Modifier.padding(top = 18.dp))
             SettingsNavRow(

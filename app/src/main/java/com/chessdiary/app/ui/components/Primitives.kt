@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -83,6 +84,7 @@ fun PillButton(
     minHeight: Dp = 48.dp,
 ) {
     val colors = CDTheme.colors
+    val glass = CDTheme.glassEnabled
     val shape = RoundedCornerShape(50)
     val background = when (kind) {
         PillKind.Primary -> colors.primary
@@ -95,14 +97,33 @@ fun PillButton(
         PillKind.Danger -> Color.White
     }
     val border = if (kind == PillKind.Secondary) colors.border else Color.Transparent
+    val surfaceModifier = if (glass) {
+        when (kind) {
+            PillKind.Primary -> Modifier
+                .shadow(6.dp, shape, clip = false)
+                .clip(shape)
+                .background(colors.primary)
+                .border(1.dp, Color.White.copy(alpha = if (colors.dark) 0.20f else 0.35f), shape)
+            PillKind.Secondary -> Modifier.glassSurface(shape, strong = true)
+            PillKind.Danger -> Modifier
+                .shadow(6.dp, shape, clip = false)
+                .clip(shape)
+                .background(colors.error.copy(alpha = 0.92f))
+                .border(1.dp, Color.White.copy(alpha = 0.22f), shape)
+            PillKind.Ghost -> Modifier.clip(shape)
+        }
+    } else {
+        Modifier
+            .clip(shape)
+            .background(background)
+            .border(1.dp, border, shape)
+    }
 
     Row(
         modifier = modifier
             .heightIn(min = minHeight)
             .alpha(if (enabled) 1f else 0.4f)
-            .clip(shape)
-            .background(background)
-            .border(1.dp, border, shape)
+            .then(surfaceModifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = 11.dp),
         horizontalArrangement = Arrangement.Center,
@@ -137,12 +158,20 @@ fun CircleIconButton(
     size: Dp = 44.dp,
 ) {
     val colors = CDTheme.colors
+    val glass = CDTheme.glassEnabled
     Box(
         modifier = modifier
             .size(size)
             .alpha(if (enabled) 1f else 0.3f)
-            .clip(CircleShape)
-            .border(1.dp, colors.border, CircleShape)
+            .then(
+                if (glass) {
+                    Modifier.glassSurface(CircleShape)
+                } else {
+                    Modifier
+                        .clip(CircleShape)
+                        .border(1.dp, colors.border, CircleShape)
+                }
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
@@ -164,13 +193,21 @@ fun SegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     val colors = CDTheme.colors
+    val glass = CDTheme.glassEnabled
     val shape = RoundedCornerShape(50)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surfaceMuted)
-            .border(1.dp, colors.border, shape)
+            .then(
+                if (glass) {
+                    Modifier.glassSurface(shape)
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(colors.surfaceMuted)
+                        .border(1.dp, colors.border, shape)
+                }
+            )
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -180,9 +217,20 @@ fun SegmentedControl(
                 modifier = Modifier
                     .weight(1f)
                     .height(42.dp)
-                    .clip(shape)
-                    .background(if (selected) colors.surface else Color.Transparent)
-                    .border(1.dp, if (selected) colors.border else Color.Transparent, shape)
+                    .then(
+                        if (selected) {
+                            if (glass) {
+                                Modifier.glassSurface(shape, strong = true)
+                            } else {
+                                Modifier
+                                    .clip(shape)
+                                    .background(colors.surface)
+                                    .border(1.dp, colors.border, shape)
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clickable(role = Role.Tab) { onSelect(index) }
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
@@ -209,13 +257,21 @@ fun OutlineCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = CDTheme.colors
+    val glass = CDTheme.glassEnabled
     val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.dp, colors.border, shape)
+            .then(
+                if (glass) {
+                    Modifier.glassSurface(shape, strong = true)
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(colors.surface)
+                        .border(1.dp, colors.border, shape)
+                }
+            )
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(contentPadding),
         content = content,
@@ -262,13 +318,29 @@ fun MinimalTextField(
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         decorationBox = { innerTextField ->
-            Box(
-                modifier = Modifier
+            val glass = CDTheme.glassEnabled
+            val containerModifier = if (glass) {
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = if (singleLine) 52.dp else 172.dp)
+                    .glassSurface(shape)
+                    .then(
+                        if (isError) {
+                            Modifier.border(1.dp, colors.error, shape)
+                        } else {
+                            Modifier
+                        }
+                    )
+            } else {
+                Modifier
                     .fillMaxWidth()
                     .heightIn(min = if (singleLine) 52.dp else 172.dp)
                     .clip(shape)
                     .background(colors.background)
                     .border(1.dp, borderColor, shape)
+            }
+            Box(
+                modifier = containerModifier
                     .padding(horizontal = 20.dp, vertical = if (singleLine) 13.dp else 16.dp),
                 contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
             ) {
@@ -389,10 +461,18 @@ fun MinimalTopBar(
     onBack: (() -> Unit)? = null,
 ) {
     val colors = CDTheme.colors
+    val glass = CDTheme.glassEnabled
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.background)
+            .background(if (glass) colors.surface else colors.background)
+            .then(
+                if (glass) {
+                    Modifier.border(1.dp, colors.border, RoundedCornerShape(0.dp))
+                } else {
+                    Modifier
+                }
+            )
             .statusBarsPadding()
             .windowInsetsPadding(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
@@ -458,11 +538,12 @@ fun SideNav(
     modifier: Modifier = Modifier,
 ) {
     val colors: ChessDiaryColors = CDTheme.colors
+    val glass = CDTheme.glassEnabled
     Column(
         modifier = modifier
             .width(92.dp)
             .fillMaxHeight()
-            .background(colors.background)
+            .background(if (glass) colors.surface else colors.background)
             .padding(horizontal = 10.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -472,8 +553,19 @@ fun SideNav(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (isSelected) colors.surfaceMuted else Color.Transparent)
+                    .then(
+                        if (isSelected) {
+                            if (glass) {
+                                Modifier.glassSurface(RoundedCornerShape(18.dp), strong = true)
+                            } else {
+                                Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(colors.surfaceMuted)
+                            }
+                        } else {
+                            Modifier.clip(RoundedCornerShape(18.dp))
+                        }
+                    )
                     .clickable(role = Role.Tab) { onSelect(item.route) }
                     .padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -505,10 +597,11 @@ fun BottomNav(
     modifier: Modifier = Modifier,
 ) {
     val colors: ChessDiaryColors = CDTheme.colors
+    val glass = CDTheme.glassEnabled
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.background)
+            .background(if (glass) colors.surface else colors.background)
             .navigationBarsPadding()
     ) {
         Box(
@@ -532,8 +625,19 @@ fun BottomNav(
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (isSelected) colors.surfaceMuted else Color.Transparent)
+                        .then(
+                            if (isSelected) {
+                                if (glass) {
+                                    Modifier.glassSurface(RoundedCornerShape(50), strong = true)
+                                } else {
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(colors.surfaceMuted)
+                                }
+                            } else {
+                                Modifier.clip(RoundedCornerShape(50))
+                            }
+                        )
                         .clickable(role = Role.Tab) { onSelect(item.route) },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,

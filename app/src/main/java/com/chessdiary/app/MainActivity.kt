@@ -7,13 +7,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.chessdiary.app.ui.components.glassAppBackground
 import com.chessdiary.app.ui.navigation.ChessDiaryAppRoot
 import com.chessdiary.app.ui.theme.BoardSkins
 import com.chessdiary.app.ui.theme.ChessDiaryTheme
@@ -28,6 +32,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val glassUiEnabled by viewModel.glassUiEnabled.collectAsStateWithLifecycle()
             val boardSkinId by viewModel.boardSkinId.collectAsStateWithLifecycle()
             val boardSkin = remember(boardSkinId) { BoardSkins.byId(boardSkinId) }
             val systemDark = isSystemInDarkTheme()
@@ -47,9 +52,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            ChessDiaryTheme(darkTheme = dark) {
+            ChessDiaryTheme(darkTheme = dark, glassEnabled = glassUiEnabled) {
                 CompositionLocalProvider(LocalBoardSkin provides boardSkin) {
-                    ChessDiaryAppRoot(viewModel = viewModel)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .glassAppBackground(),
+                    ) {
+                        ChessDiaryAppRoot(viewModel = viewModel)
+                    }
                 }
             }
         }

@@ -69,6 +69,7 @@ import com.chessdiary.app.ui.components.ChessBoardView
 import com.chessdiary.app.ui.components.MinimalTopBar
 import com.chessdiary.app.ui.components.PillButton
 import com.chessdiary.app.ui.components.PillKind
+import com.chessdiary.app.ui.components.glassSurface
 import com.chessdiary.app.ui.components.shouldUseTwoPane
 import com.chessdiary.app.ui.theme.CDTheme
 import kotlinx.coroutines.delay
@@ -308,13 +309,21 @@ fun BoardScreen(
                             .padding(bottom = 24.dp),
                         contentAlignment = Alignment.Center,
                     ) {
+                        val resultShape = RoundedCornerShape(20.dp)
                         Column(
                             modifier = Modifier
                                 .widthIn(max = 460.dp)
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(colors.surface)
-                                .border(1.dp, colors.border, RoundedCornerShape(20.dp))
+                                .then(
+                                    if (CDTheme.glassEnabled) {
+                                        Modifier.glassSurface(resultShape, strong = true)
+                                    } else {
+                                        Modifier
+                                            .clip(resultShape)
+                                            .background(colors.surface)
+                                            .border(1.dp, colors.border, resultShape)
+                                    }
+                                )
                                 .padding(vertical = 20.dp, horizontal = 24.dp),
                         ) {
                             Text(
@@ -653,11 +662,12 @@ private fun GameBottomActionBar(
     onUndo: () -> Unit,
 ) {
     val colors = CDTheme.colors
+    val glass = CDTheme.glassEnabled
     val actionPadding = if (clockEnabled) 8.dp else 14.dp
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.background),
+            .background(if (glass) colors.surface else colors.background),
     ) {
         Row(
             modifier = Modifier
@@ -726,10 +736,16 @@ private fun GameSidePanel(
     val colors = CDTheme.colors
     val shape = RoundedCornerShape(24.dp)
     Box(
-        modifier = modifier
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.dp, colors.border, shape),
+        modifier = modifier.then(
+            if (CDTheme.glassEnabled) {
+                Modifier.glassSurface(shape, strong = true)
+            } else {
+                Modifier
+                    .clip(shape)
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, shape)
+            }
+        ),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -865,9 +881,26 @@ private fun PlayerClockCard(
     }
     Row(
         modifier = modifier
-            .clip(shape)
-            .background(background)
-            .border(if (active) 1.5.dp else 1.dp, borderColor, shape)
+            .then(
+                if (CDTheme.glassEnabled) {
+                    Modifier
+                        .glassSurface(shape, strong = true)
+                        .then(
+                            if (active) {
+                                Modifier
+                                    .background(background, shape)
+                                    .border(if (active) 1.5.dp else 1.dp, borderColor, shape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(background)
+                        .border(if (active) 1.5.dp else 1.dp, borderColor, shape)
+                }
+            )
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

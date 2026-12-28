@@ -78,6 +78,7 @@ fun ChessDiaryAppRoot(
     val soundEnabled by viewModel.soundEnabled.collectAsStateWithLifecycle()
     val engineDepth by viewModel.engineDepth.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val glassUiEnabled by viewModel.glassUiEnabled.collectAsStateWithLifecycle()
     val boardSkinId by viewModel.boardSkinId.collectAsStateWithLifecycle()
     val savedGames by viewModel.savedGames.collectAsStateWithLifecycle()
     val reviewEval by viewModel.reviewEval.collectAsStateWithLifecycle()
@@ -308,11 +309,13 @@ fun ChessDiaryAppRoot(
             hapticsEnabled = hapticsEnabled,
             engineDepth = engineDepth,
             themeMode = themeMode,
+            glassUiEnabled = glassUiEnabled,
             boardSkinName = boardSkin.name,
             onToggleSound = viewModel::toggleSound,
             onToggleHaptics = viewModel::toggleHaptics,
             onEngineDepthChange = viewModel::setEngineDepth,
             onThemeModeChange = viewModel::setThemeMode,
+            onToggleGlassUi = viewModel::toggleGlassUi,
             onOpenBoardPicker = {
                 showSettings = false
                 showBoardPicker = true

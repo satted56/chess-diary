@@ -146,9 +146,34 @@ private val DarkColors = ChessDiaryColors(
 
 private val LocalChessDiaryColors = staticCompositionLocalOf { LightColors }
 
+val LocalGlassUiEnabled = staticCompositionLocalOf { false }
+
+// Glass mode keeps the same text/label/board colors but swaps flat surfaces
+// for translucent ones over the app's gradient backdrop.
+private val GlassLightColors = LightColors.copy(
+    background = Color.Transparent,
+    surface = Color.White.copy(alpha = 0.72f),
+    surfaceMuted = Color(0xFFF1F6FF).copy(alpha = 0.62f),
+    border = Color(0xFF8FA9CC).copy(alpha = 0.42f),
+    primary = Color(0xFF173B68),
+    onPrimary = Color.White,
+)
+
+private val GlassDarkColors = DarkColors.copy(
+    background = Color.Transparent,
+    surface = Color(0xFF1A2438).copy(alpha = 0.78f),
+    surfaceMuted = Color(0xFF24334D).copy(alpha = 0.66f),
+    border = Color(0xFFB8CDF0).copy(alpha = 0.22f),
+    primary = Color(0xFFE8F1FF),
+    onPrimary = Color(0xFF0A1322),
+)
+
 object CDTheme {
     val colors: ChessDiaryColors
         @Composable get() = LocalChessDiaryColors.current
+
+    val glassEnabled: Boolean
+        @Composable get() = LocalGlassUiEnabled.current
 }
 
 private val LightMaterialScheme = lightColorScheme(
@@ -185,15 +210,59 @@ private val DarkMaterialScheme = darkColorScheme(
     onError = Color(0xFF1A0503),
 )
 
+private val GlassLightScheme = LightMaterialScheme.copy(
+    primary = GlassLightColors.primary,
+    onPrimary = GlassLightColors.onPrimary,
+    secondary = GlassLightColors.primary,
+    onSecondary = GlassLightColors.onPrimary,
+    background = GlassLightColors.background,
+    onBackground = GlassLightColors.text,
+    surface = GlassLightColors.surface,
+    onSurface = GlassLightColors.text,
+    surfaceVariant = GlassLightColors.surfaceMuted,
+    onSurfaceVariant = GlassLightColors.muted,
+    outline = GlassLightColors.border,
+    outlineVariant = GlassLightColors.border,
+)
+
+private val GlassDarkScheme = DarkMaterialScheme.copy(
+    primary = GlassDarkColors.primary,
+    onPrimary = GlassDarkColors.onPrimary,
+    secondary = GlassDarkColors.primary,
+    onSecondary = GlassDarkColors.onPrimary,
+    background = GlassDarkColors.background,
+    onBackground = GlassDarkColors.text,
+    surface = GlassDarkColors.surface,
+    onSurface = GlassDarkColors.text,
+    surfaceVariant = GlassDarkColors.surfaceMuted,
+    onSurfaceVariant = GlassDarkColors.muted,
+    outline = GlassDarkColors.border,
+    outlineVariant = GlassDarkColors.border,
+)
+
 @Composable
 fun ChessDiaryTheme(
     darkTheme: Boolean,
+    glassEnabled: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colors = if (darkTheme) DarkColors else LightColors
-    val scheme = if (darkTheme) DarkMaterialScheme else LightMaterialScheme
+    val colors = when {
+        glassEnabled && darkTheme -> GlassDarkColors
+        glassEnabled -> GlassLightColors
+        darkTheme -> DarkColors
+        else -> LightColors
+    }
+    val scheme = when {
+        glassEnabled && darkTheme -> GlassDarkScheme
+        glassEnabled -> GlassLightScheme
+        darkTheme -> DarkMaterialScheme
+        else -> LightMaterialScheme
+    }
 
-    CompositionLocalProvider(LocalChessDiaryColors provides colors) {
+    CompositionLocalProvider(
+        LocalChessDiaryColors provides colors,
+        LocalGlassUiEnabled provides glassEnabled,
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             typography = AppTypography,

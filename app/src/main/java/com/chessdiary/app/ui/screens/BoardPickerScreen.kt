@@ -48,6 +48,7 @@ import com.chessdiary.app.analysis.ChessBoard
 import com.chessdiary.app.ui.components.ChessBoardView
 import com.chessdiary.app.ui.components.CircleIconButton
 import com.chessdiary.app.ui.components.PillButton
+import com.chessdiary.app.ui.components.glassAppBackground
 import com.chessdiary.app.ui.components.isTablet
 import com.chessdiary.app.ui.theme.BoardSkin
 import com.chessdiary.app.ui.theme.CDTheme
@@ -134,7 +135,7 @@ private fun BoardPickerContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
+            .glassAppBackground()
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {

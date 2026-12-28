@@ -43,13 +43,21 @@ fun AnalysisProgressDialog(
             dismissOnClickOutside = false,
         ),
     ) {
+        val glass = CDTheme.glassEnabled
         val shape = RoundedCornerShape(26.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(shape)
-                .background(colors.surface)
-                .border(1.dp, colors.border, shape)
+                .then(
+                    if (glass) {
+                        Modifier.glassSurface(shape, strong = true)
+                    } else {
+                        Modifier
+                            .clip(shape)
+                            .background(colors.surface)
+                            .border(1.dp, colors.border, shape)
+                    }
+                )
                 .padding(24.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -137,13 +145,21 @@ fun AnalysisFailedDialog(
             dismissOnClickOutside = true,
         ),
     ) {
+        val glass = CDTheme.glassEnabled
         val shape = RoundedCornerShape(26.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(shape)
-                .background(colors.surface)
-                .border(1.dp, colors.border, shape)
+                .then(
+                    if (glass) {
+                        Modifier.glassSurface(shape, strong = true)
+                    } else {
+                        Modifier
+                            .clip(shape)
+                            .background(colors.surface)
+                            .border(1.dp, colors.border, shape)
+                    }
+                )
                 .padding(24.dp),
         ) {
             SectionLabel("Analysis failed")

@@ -81,6 +81,7 @@ import com.chessdiary.app.ui.components.OutlineCard
 import com.chessdiary.app.ui.components.PillButton
 import com.chessdiary.app.ui.components.ResultBadge
 import com.chessdiary.app.ui.components.SectionLabel
+import com.chessdiary.app.ui.components.glassSurface
 import com.chessdiary.app.ui.components.shouldUseTwoPane
 import com.chessdiary.app.ui.theme.CDTheme
 import kotlinx.coroutines.delay
@@ -718,6 +719,7 @@ private fun CoachBubble(
     modifier: Modifier = Modifier,
 ) {
     val colors = CDTheme.colors
+    val glass = CDTheme.glassEnabled
     val bubbleShape = RoundedCornerShape(18.dp)
     val scrollState = rememberScrollState()
     LaunchedEffect(resetKey) {
@@ -733,9 +735,16 @@ private fun CoachBubble(
         modifier = modifier
             .fillMaxWidth()
             .height(cardHeight)
-            .clip(bubbleShape)
-            .background(colors.surface)
-            .border(1.dp, colors.border, bubbleShape)
+            .then(
+                if (glass) {
+                    Modifier.glassSurface(bubbleShape, strong = true)
+                } else {
+                    Modifier
+                        .clip(bubbleShape)
+                        .background(colors.surface)
+                        .border(1.dp, colors.border, bubbleShape)
+                }
+            )
             .padding(12.dp),
     ) {
         Row(
@@ -902,12 +911,28 @@ private fun MoveChip(
     modifier: Modifier = Modifier,
 ) {
     val colors = CDTheme.colors
+    val glass = CDTheme.glassEnabled
     val shape = RoundedCornerShape(14.dp)
     Column(
         modifier = modifier
-            .clip(shape)
-            .background(if (selected) colors.surfaceMuted else colors.surface)
-            .border(1.dp, if (selected) colors.primary.copy(alpha = 0.45f) else colors.border, shape)
+            .then(
+                if (glass) {
+                    Modifier
+                        .glassSurface(shape, strong = selected)
+                        .then(
+                            if (selected) {
+                                Modifier.border(1.dp, colors.primary.copy(alpha = 0.55f), shape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(if (selected) colors.surfaceMuted else colors.surface)
+                        .border(1.dp, if (selected) colors.primary.copy(alpha = 0.45f) else colors.border, shape)
+                }
+            )
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1046,14 +1071,30 @@ private fun CoachToggleButton(
     modifier: Modifier = Modifier,
 ) {
     val colors = CDTheme.colors
+    val glass = CDTheme.glassEnabled
     val shape = RoundedCornerShape(50)
     Box(
         modifier = modifier
             .height(54.dp)
             .alpha(if (enabled) 1f else 0.4f)
-            .clip(shape)
-            .background(if (active) colors.surfaceMuted else Color.Transparent)
-            .border(1.dp, if (active) colors.primary else colors.border, shape)
+            .then(
+                if (glass) {
+                    Modifier
+                        .glassSurface(shape, strong = active)
+                        .then(
+                            if (active) {
+                                Modifier.border(1.dp, colors.primary.copy(alpha = 0.55f), shape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(if (active) colors.surfaceMuted else Color.Transparent)
+                        .border(1.dp, if (active) colors.primary else colors.border, shape)
+                }
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

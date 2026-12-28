@@ -50,6 +50,7 @@ import com.chessdiary.app.ui.components.PillKind
 import com.chessdiary.app.ui.components.ResultBadge
 import com.chessdiary.app.ui.components.SectionLabel
 import com.chessdiary.app.ui.components.formatDateMillis
+import com.chessdiary.app.ui.components.glassSurface
 import com.chessdiary.app.ui.components.formatPct
 import com.chessdiary.app.ui.components.isTablet
 import com.chessdiary.app.ui.components.sourceLabel
@@ -229,9 +230,16 @@ private fun LibraryCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.dp, colors.border, shape)
+            .then(
+                if (CDTheme.glassEnabled) {
+                    Modifier.glassSurface(shape, strong = true)
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(colors.surface)
+                        .border(1.dp, colors.border, shape)
+                }
+            )
             .clickable(onClick = onOpen)
             .padding(18.dp),
     ) {
@@ -304,9 +312,16 @@ private fun AccuracyCell(
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
-            .clip(shape)
-            .background(if (highlighted) colors.surfaceMuted else colors.surface)
-            .border(1.dp, colors.border, shape)
+            .then(
+                if (CDTheme.glassEnabled) {
+                    Modifier.glassSurface(shape, strong = highlighted)
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(if (highlighted) colors.surfaceMuted else colors.surface)
+                        .border(1.dp, colors.border, shape)
+                }
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

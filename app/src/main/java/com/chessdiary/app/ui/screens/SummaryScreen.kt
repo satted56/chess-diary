@@ -261,7 +261,7 @@ private fun SummaryContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.background),
+                    .background(if (CDTheme.glassEnabled) colors.surface else colors.background),
             ) {
                 HorizontalDivider(thickness = 1.dp, color = colors.border)
                 Box(

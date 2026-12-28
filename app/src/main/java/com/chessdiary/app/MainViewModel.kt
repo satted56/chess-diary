@@ -193,6 +193,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _themeMode = MutableStateFlow(prefs.getString(KEY_THEME, "system") ?: "system")
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
 
+    private val _glassUiEnabled = MutableStateFlow(prefs.getBoolean(KEY_GLASS_UI, false))
+    val glassUiEnabled: StateFlow<Boolean> = _glassUiEnabled.asStateFlow()
+
     private val _hapticsEnabled = MutableStateFlow(prefs.getBoolean(KEY_HAPTICS, true))
     val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled.asStateFlow()
 
@@ -233,6 +236,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         prefs.edit().putString(KEY_THEME, normalized).apply()
         _themeMode.value = normalized
+    }
+
+    fun toggleGlassUi() {
+        val next = !_glassUiEnabled.value
+        prefs.edit().putBoolean(KEY_GLASS_UI, next).apply()
+        _glassUiEnabled.value = next
     }
 
     fun toggleHaptics() {
@@ -1326,6 +1335,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val GAME_LIMIT = 12
         const val MAX_SAVED_GAMES = 100
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_GLASS_UI = "glass_ui_enabled"
         private const val KEY_HAPTICS = "haptics_enabled"
         private const val KEY_SOUND = "sound_enabled"
         private const val KEY_ENGINE_DEPTH = "engine_depth"
