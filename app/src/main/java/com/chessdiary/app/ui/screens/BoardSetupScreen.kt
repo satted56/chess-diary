@@ -1,6 +1,18 @@
 package com.chessdiary.app.ui.screens
 
 import android.view.View
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -161,7 +174,20 @@ fun BoardSetupScreen(
                     },
                 )
 
-                if (state.mode == BOARD_MODE_ENGINE) {
+                AnimatedContent(
+                    targetState = state.mode == BOARD_MODE_ENGINE,
+                    transitionSpec = {
+                        (fadeIn(tween(durationMillis = 170, delayMillis = 20)) togetherWith
+                            fadeOut(tween(durationMillis = 110))).using(
+                            SizeTransform(clip = false) { _, _ ->
+                                tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                            }
+                        )
+                    },
+                    label = "boardSetupMode",
+                ) { engineMode ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                if (engineMode) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "You play ${state.playerSide.lowercase().replaceFirstChar { it.uppercase() }} · Stockfish plays ${if (state.playerSide == SIDE_WHITE) "Black" else "White"}.",
@@ -290,36 +316,44 @@ fun BoardSetupScreen(
                             onCheckedChange = onIncrementEnabledChange,
                         )
                     }
-                    if (state.clockIncrementEnabled) {
-                        Spacer(Modifier.height(10.dp))
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            INCREMENT_ENTRIES.forEach { (value, label) ->
-                                ChoiceChip(
-                                    text = label,
-                                    selected = state.clockIncrementOption == value,
-                                    onClick = {
-                                        if (value == "custom") {
-                                            showCustomIncrementDialog = true
-                                        } else {
-                                            onIncrementOptionChange(value)
-                                        }
-                                    },
+                    AnimatedVisibility(
+                        visible = state.clockIncrementEnabled,
+                        enter = fadeIn(tween(150)) + expandVertically(tween(180)),
+                        exit = fadeOut(tween(100)) + shrinkVertically(tween(150)),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Spacer(Modifier.height(10.dp))
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                INCREMENT_ENTRIES.forEach { (value, label) ->
+                                    ChoiceChip(
+                                        text = label,
+                                        selected = state.clockIncrementOption == value,
+                                        onClick = {
+                                            if (value == "custom") {
+                                                showCustomIncrementDialog = true
+                                            } else {
+                                                onIncrementOptionChange(value)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                            if (state.clockIncrementOption == "custom") {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "Custom increment: +${state.clockCustomIncrementSeconds} sec",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.muted,
                                 )
                             }
                         }
-                        if (state.clockIncrementOption == "custom") {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "Custom increment: +${state.clockCustomIncrementSeconds} sec",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.muted,
-                            )
-                        }
                     }
+                }
+                }
                 }
             }
 
@@ -376,37 +410,55 @@ private fun ChoiceChip(
     val colors = CDTheme.colors
     val glass = CDTheme.glassEnabled
     val shape = RoundedCornerShape(50)
+    val selectionFraction by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "chipSelection",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) colors.onPrimary else colors.text,
+        animationSpec = tween(durationMillis = 160),
+        label = "chipText",
+    )
     Box(
         modifier = modifier
             .height(40.dp)
-            .then(
-                if (glass) {
-                    if (selected) {
-                        Modifier
-                            .clip(shape)
-                            .background(colors.primary)
-                            .border(1.dp, colors.primary, shape)
-                    } else {
-                        Modifier.glassSurface(shape)
-                    }
-                } else {
-                    Modifier
-                        .clip(shape)
-                        .background(if (selected) colors.primary else colors.surfaceMuted)
-                        .border(1.dp, if (selected) colors.primary else colors.border, shape)
-                }
-            )
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .clip(shape)
+            .clickable(role = Role.RadioButton, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .then(
+                    if (glass) {
+                        Modifier.glassSurface(shape)
+                    } else {
+                        Modifier
+                            .clip(shape)
+                            .background(colors.surfaceMuted)
+                            .border(1.dp, colors.border, shape)
+                    }
+                ),
+        )
+        if (selectionFraction > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = selectionFraction }
+                    .clip(shape)
+                    .background(colors.primary)
+                    .border(1.dp, colors.primary, shape),
+            )
+        }
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             ),
-            color = if (selected) colors.onPrimary else colors.text,
+            color = textColor,
             maxLines = 1,
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
     }
 }

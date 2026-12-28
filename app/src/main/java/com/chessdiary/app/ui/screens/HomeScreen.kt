@@ -1,11 +1,19 @@
 package com.chessdiary.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
@@ -34,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,71 +95,118 @@ fun HomeScreen(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val twoColumns = isTablet()
+    val tabStateHolder = rememberSaveableStateHolder()
 
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
-                .fillMaxHeight()
-                .fillMaxWidth()
+                .fillMaxSize()
                 .widthIn(max = 1000.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 20.dp,
-                end = 20.dp,
-                top = 8.dp,
-                bottom = 32.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-        item {
-            Column(modifier = Modifier.padding(bottom = 2.dp)) {
-                SectionLabel("On-device chess review")
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "Understand every move you play.",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = CDTheme.colors.text,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "Stockfish chess engine",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = CDTheme.colors.muted,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp),
+            ) {
+                Column(modifier = Modifier.padding(bottom = 2.dp)) {
+                    SectionLabel("On-device chess review")
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Understand every move you play.",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = CDTheme.colors.text,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Stockfish chess engine",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = CDTheme.colors.muted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                SegmentedControl(
+                    options = listOf("chess.com", "Paste PGN", "Board"),
+                    selectedIndex = tab,
+                    onSelect = { tab = it },
                 )
             }
-        }
 
-        item {
-            SegmentedControl(
-                options = listOf("chess.com", "Paste PGN", "Board"),
-                selectedIndex = tab,
-                onSelect = { tab = it },
-            )
-        }
-
-            when (tab) {
-                0 -> chessComSection(
-                    state = chessCom,
-                    onUsernameChange = onUsernameChange,
-                    onFetch = onFetchChessCom,
-                    onAnalyze = onAnalyzeChessCom,
-                    twoColumns = twoColumns,
-                )
-                1 -> pgnSection(
-                    state = pgn,
-                    onChange = onPgnChange,
-                    onPerspective = onPgnPerspectiveChange,
-                    onAnalyze = onAnalyzePgn,
-                )
-                else -> boardSection(
-                    state = board,
-                    onOpenBoard = onOpenBoard,
-                    onAnalyzeBoard = onAnalyzeBoard,
-                )
+            AnimatedContent(
+                targetState = tab,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                transitionSpec = {
+                    val direction = if (targetState > initialState) 1 else -1
+                    (
+                        fadeIn(
+                            animationSpec = tween(
+                                durationMillis = 170,
+                                delayMillis = 20,
+                                easing = FastOutSlowInEasing,
+                            )
+                        ) + slideInHorizontally(
+                            animationSpec = tween(
+                                durationMillis = 210,
+                                easing = FastOutSlowInEasing,
+                            )
+                        ) { width -> (width / 14) * direction }
+                    ) togetherWith (
+                        fadeOut(
+                            animationSpec = tween(
+                                durationMillis = 110,
+                                easing = FastOutSlowInEasing,
+                            )
+                        ) + slideOutHorizontally(
+                            animationSpec = tween(
+                                durationMillis = 170,
+                                easing = FastOutSlowInEasing,
+                            )
+                        ) { width -> -(width / 18) * direction }
+                    )
+                },
+                contentAlignment = Alignment.TopCenter,
+                label = "homeTabContent",
+            ) { currentTab ->
+                tabStateHolder.SaveableStateProvider(currentTab) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        state = rememberLazyListState(),
+                        contentPadding = PaddingValues(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = 14.dp,
+                            bottom = 32.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        when (currentTab) {
+                            0 -> chessComSection(
+                                state = chessCom,
+                                onUsernameChange = onUsernameChange,
+                                onFetch = onFetchChessCom,
+                                onAnalyze = onAnalyzeChessCom,
+                                twoColumns = twoColumns,
+                            )
+                            1 -> pgnSection(
+                                state = pgn,
+                                onChange = onPgnChange,
+                                onPerspective = onPgnPerspectiveChange,
+                                onAnalyze = onAnalyzePgn,
+                            )
+                            else -> boardSection(
+                                state = board,
+                                onOpenBoard = onOpenBoard,
+                                onAnalyzeBoard = onAnalyzeBoard,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

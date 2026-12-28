@@ -42,10 +42,13 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.coroutineScope
@@ -56,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -213,36 +217,50 @@ fun SegmentedControl(
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
+            val selectionFraction by animateFloatAsState(
+                targetValue = if (selected) 1f else 0f,
+                animationSpec = tween(durationMillis = 180),
+                label = "segmentSelection",
+            )
+            val textColor by animateColorAsState(
+                targetValue = if (selected) colors.text else colors.muted,
+                animationSpec = tween(durationMillis = 180),
+                label = "segmentText",
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .height(42.dp)
-                    .then(
-                        if (selected) {
-                            if (glass) {
-                                Modifier.glassSurface(shape, strong = true)
-                            } else {
-                                Modifier
-                                    .clip(shape)
-                                    .background(colors.surface)
-                                    .border(1.dp, colors.border, shape)
-                            }
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .clickable(role = Role.Tab) { onSelect(index) }
-                    .padding(horizontal = 6.dp),
+                    .clip(shape)
+                    .clickable(role = Role.Tab) { onSelect(index) },
                 contentAlignment = Alignment.Center,
             ) {
+                if (selectionFraction > 0.001f) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer { alpha = selectionFraction }
+                            .then(
+                                if (glass) {
+                                    Modifier.glassSurface(shape, strong = true)
+                                } else {
+                                    Modifier
+                                        .clip(shape)
+                                        .background(colors.surface)
+                                        .border(1.dp, colors.border, shape)
+                                }
+                            ),
+                    )
+                }
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     ),
-                    color = if (selected) colors.text else colors.muted,
+                    color = textColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp),
                 )
             }
         }
