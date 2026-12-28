@@ -51,10 +51,10 @@ private val DarkGlassBackdrop = listOf(
 // Four full-screen backdrops shown behind translucent Glass UI surfaces.
 // They cross-fade every 30 seconds and slowly breathe (zoom + scrim pulse).
 private val GlassBackdropAssets = listOf(
-    "glass/glass_backdrop_1_flowers.jpg",
-    "glass/glass_backdrop_2_hanriver_wide.png",
-    "glass/glass_backdrop_3_angel.jpg",
-    "glass/glass_backdrop_4_hanriver.png",
+    "glass/glass_backdrop_1_chess_math.jpg",
+    "glass/glass_backdrop_2_chess_hourglass.jpg",
+    "glass/glass_backdrop_3_chess_king.jpg",
+    "glass/glass_backdrop_4_chess_study.jpg",
 )
 
 private const val BACKDROP_CYCLE_MILLIS = 30_000L
