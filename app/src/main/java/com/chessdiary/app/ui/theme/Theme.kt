@@ -33,6 +33,7 @@ data class ChessDiaryColors(
     val evalBarLight: Color,
     val evalBarDark: Color,
     val labelBook: Color,
+    val labelBrilliant: Color,
     val labelBest: Color,
     val labelExcellent: Color,
     val labelGood: Color,
@@ -40,6 +41,7 @@ data class ChessDiaryColors(
     val labelMistake: Color,
     val labelBlunder: Color,
     val highlightBook: Color,
+    val highlightBrilliant: Color,
     val highlightBest: Color,
     val highlightExcellent: Color,
     val highlightGood: Color,
@@ -49,6 +51,7 @@ data class ChessDiaryColors(
 ) {
     fun labelColor(label: String): Color = when (MoveLabel.normalize(label)) {
         MoveLabel.BOOK -> labelBook
+        MoveLabel.BRILLIANT -> labelBrilliant
         MoveLabel.BEST -> labelBest
         MoveLabel.EXCELLENT -> labelExcellent
         MoveLabel.GOOD -> labelGood
@@ -60,6 +63,7 @@ data class ChessDiaryColors(
 
     fun labelHighlight(label: String): Color = when (MoveLabel.normalize(label)) {
         MoveLabel.BOOK -> highlightBook
+        MoveLabel.BRILLIANT -> highlightBrilliant
         MoveLabel.BEST -> highlightBest
         MoveLabel.EXCELLENT -> highlightExcellent
         MoveLabel.GOOD -> highlightGood
@@ -92,6 +96,7 @@ private val LightColors = ChessDiaryColors(
     evalBarLight = EvalBarLight,
     evalBarDark = EvalBarDark,
     labelBook = LabelBook,
+    labelBrilliant = LabelBrilliant,
     labelBest = LabelBest,
     labelExcellent = LabelExcellent,
     labelGood = LabelGood,
@@ -99,6 +104,7 @@ private val LightColors = ChessDiaryColors(
     labelMistake = LabelMistake,
     labelBlunder = LabelBlunder,
     highlightBook = HighlightBook,
+    highlightBrilliant = HighlightBrilliant,
     highlightBest = HighlightBest,
     highlightExcellent = HighlightExcellent,
     highlightGood = HighlightGood,
@@ -129,6 +135,7 @@ private val DarkColors = ChessDiaryColors(
     evalBarLight = EvalBarLight,
     evalBarDark = EvalBarDark,
     labelBook = LabelBookDark,
+    labelBrilliant = LabelBrilliantDark,
     labelBest = LabelBestDark,
     labelExcellent = LabelExcellentDark,
     labelGood = LabelGoodDark,
@@ -136,6 +143,7 @@ private val DarkColors = ChessDiaryColors(
     labelMistake = LabelMistakeDark,
     labelBlunder = LabelBlunderDark,
     highlightBook = HighlightBook,
+    highlightBrilliant = HighlightBrilliant,
     highlightBest = HighlightBest,
     highlightExcellent = HighlightExcellent,
     highlightGood = HighlightGood,

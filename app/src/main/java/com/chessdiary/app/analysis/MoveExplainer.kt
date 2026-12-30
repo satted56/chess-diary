@@ -61,6 +61,7 @@ object MoveExplainer {
 
         val title = when (label) {
             MoveLabel.BOOK -> "${m.san} is a book move"
+            MoveLabel.BRILLIANT -> "${m.san} is a brilliant move"
             MoveLabel.BEST -> "${m.san} is the best move"
             MoveLabel.EXCELLENT -> "${m.san} is an excellent move"
             MoveLabel.GOOD -> "${m.san} is a good move"
@@ -81,6 +82,13 @@ object MoveExplainer {
                 "$openingText$ecoText — solid book theory. No need to reinvent the opening here.",
                 "You're in familiar territory with the $openingText$ecoText. Book moves are a reliable foundation to build from.",
                 "That follows the $openingText$ecoText. A sensible, well-known choice that avoids early surprises.",
+            )
+            MoveLabel.BRILLIANT -> pick(
+                seed,
+                "Brilliant! ${m.san} is a sound sacrifice and the engine's top choice.",
+                "${m.san} gives up material for a decisive gain — a brilliant move.",
+                "A sparkling sacrifice: ${m.san} is the strongest move in the position.",
+                "${m.san} looks risky because it offers material, but the engine confirms it is brilliant.",
             )
             MoveLabel.BEST -> pick(
                 seed,
@@ -140,7 +148,7 @@ object MoveExplainer {
                         formatOne(m.winDrop) +
                         "% of $side's winning chances. "
                 )
-            } else if (label == MoveLabel.BEST || label == MoveLabel.EXCELLENT) {
+            } else if (label == MoveLabel.BRILLIANT || label == MoveLabel.BEST || label == MoveLabel.EXCELLENT) {
                 append("The evaluation barely moves, which is exactly what you want. ")
             }
             if (eventSentence.isNotEmpty()) {
@@ -153,7 +161,7 @@ object MoveExplainer {
                         append("The engine would also be happy with $bestHint, but book theory is a sound guide. ")
                     }
                 }
-                MoveLabel.BEST, MoveLabel.EXCELLENT -> {
+                MoveLabel.BRILLIANT, MoveLabel.BEST, MoveLabel.EXCELLENT -> {
                     if (bestHint != null && !bestHint.equals(m.san, ignoreCase = true)) {
                         append("The engine's closest alternative was $bestHint. ")
                     }

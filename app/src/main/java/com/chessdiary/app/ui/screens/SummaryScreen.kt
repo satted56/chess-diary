@@ -62,6 +62,7 @@ import kotlinx.coroutines.delay
 
 private val SUMMARY_LABELS = listOf(
     MoveLabel.BOOK,
+    MoveLabel.BRILLIANT,
     MoveLabel.BEST,
     MoveLabel.EXCELLENT,
     MoveLabel.GOOD,
@@ -539,6 +540,11 @@ private fun CountsCard(white: SideSummary, black: SideSummary) {
             }
         }
         Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Brilliant = best move with a sound material sacrifice.",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.muted,
+        )
         Text(
             text = "Critical = found the only good move.",
             style = MaterialTheme.typography.labelSmall,

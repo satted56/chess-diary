@@ -68,10 +68,17 @@ class AnalysisCodecTest {
 
     @Test
     fun normalizesLegacyLabelsWithoutChangingCriticalCount() {
-        val legacy = sample.copy(moves = sample.moves.map { it.copy(label = "Brilliant") })
+        val legacy = sample.copy(moves = sample.moves.map { it.copy(label = "Great") })
         val decoded = AnalysisCodec.decode(AnalysisCodec.encode(legacy))
         assertEquals(MoveLabel.BEST, decoded.moves.single().label)
         assertTrue(decoded.moves.single().critical)
         assertEquals(0, decoded.criticalCount)
+    }
+
+    @Test
+    fun preservesBrilliantLabelAcrossRoundTrip() {
+        val brilliant = sample.copy(moves = sample.moves.map { it.copy(label = MoveLabel.BRILLIANT) })
+        val decoded = AnalysisCodec.decode(AnalysisCodec.encode(brilliant))
+        assertEquals(MoveLabel.BRILLIANT, decoded.moves.single().label)
     }
 }

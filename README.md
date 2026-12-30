@@ -16,7 +16,7 @@ Grab the latest APK from the **[Releases page](https://github.com/satted56/chess
 - Play moves on an interactive board, then analyse that game.
 - Game Summary screen after analysis (and when opening a saved game):
   - player names, ratings, result and Lichess-formula accuracy per player,
-  - move-count table: `Book` / `Best` / `Excellent` / `Good` / `Inaccuracy` / `Mistake` / `Miss` / `Blunder` / `Critical`,
+  - move-count table: `Book` / `Brilliant` / `Best` / `Excellent` / `Good` / `Inaccuracy` / `Mistake` / `Miss` / `Blunder` / `Critical`,
   - opening name and a simple evaluation graph,
   - phase breakdown (Opening / Middlegame / Endgame) with accuracy, mistakes and blunders per player,
   - fixed-bottom Start Review button opening the review at move 1.
@@ -25,7 +25,7 @@ Grab the latest APK from the **[Releases page](https://github.com/satted56/chess
   - full-width board with a thin eval bar and last-move highlight,
   - horizontal tappable move strip with prev/next arrows,
   - Summary, Explain (longer reasoning + engine line), Best (best-move arrow) and Next controls,
-  - coach labels: `Book` / `Best` / `Excellent` / `Good` / `Inaccuracy` / `Mistake` / `Blunder`,
+  - coach labels: `Book` / `Brilliant` / `Best` / `Excellent` / `Good` / `Inaccuracy` / `Mistake` / `Blunder`,
   - bundled CC0 opening book from `lichess-org/chess-openings` for Book labels and opening names.
   - phases use book moves for the opening and start the endgame once six or fewer queens/rooks/bishops/knights remain.
 - Analysis runs on-device in a bundled arm64 Stockfish process and can be cancelled.

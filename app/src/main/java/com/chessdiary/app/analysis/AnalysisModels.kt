@@ -11,6 +11,7 @@ fun otherSide(side: String): String = if (side == SIDE_WHITE) SIDE_BLACK else SI
 
 object MoveLabel {
     const val BOOK = "Book"
+    const val BRILLIANT = "Brilliant"
     const val BEST = "Best"
     const val EXCELLENT = "Excellent"
     const val GOOD = "Good"
@@ -18,13 +19,13 @@ object MoveLabel {
     const val MISTAKE = "Mistake"
     const val BLUNDER = "Blunder"
 
-    val ALL = listOf(BOOK, BEST, EXCELLENT, GOOD, INACCURACY, MISTAKE, BLUNDER)
+    val ALL = listOf(BOOK, BRILLIANT, BEST, EXCELLENT, GOOD, INACCURACY, MISTAKE, BLUNDER)
     val ERRORS = setOf(INACCURACY, MISTAKE, BLUNDER)
 
     /** Maps labels saved by older app versions onto the current label set. */
     fun normalize(label: String): String = when (label) {
-        BOOK, BEST, EXCELLENT, GOOD, INACCURACY, MISTAKE, BLUNDER -> label
-        "Brilliant", "Great" -> BEST
+        BOOK, BRILLIANT, BEST, EXCELLENT, GOOD, INACCURACY, MISTAKE, BLUNDER -> label
+        "Great" -> BEST
         "Miss" -> MISTAKE
         else -> GOOD
     }

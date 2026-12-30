@@ -41,7 +41,14 @@ class GameAnalyzer(
             val before = parsedMove.boardBefore
             val after = parsedMove.boardAfter
             val evalAfter = evaluate(after, depth)
-            val score = AnalysisLogic.assessMove(parsedMove.side, parsedMove.uci, previous, evalAfter)
+            val sacrifice = AnalysisLogic.isSacrifice(before, after, parsedMove.uci)
+            val score = AnalysisLogic.assessMove(
+                side = parsedMove.side,
+                playedUci = parsedMove.uci,
+                evalBefore = previous,
+                evalAfter = evalAfter,
+                isSacrifice = sacrifice,
+            )
             val opening = openingBook?.lookup(after)
             val label = if (opening != null) MoveLabel.BOOK else score.label
             val bestWasSan = AnalysisLogic.bestMoveSan(before, previous.bestMoveUci)

@@ -44,6 +44,14 @@ object AnalysisLogic {
      */
     const val CRITICAL_ALTERNATIVE_DROP = 5.0
 
+    /**
+     * A move is Brilliant when it is the engine's best move, sacrifices a
+     * non-pawn piece (the opponent can immediately capture it for less material
+     * than the moving piece is worth), and still leaves the mover at least an
+     * even game (>= 50% expected points).
+     */
+    const val BRILLIANT_MIN_WIN_PCT = 50.0
+
     /** Lichess published win% formula: 50 + 50 * (2 / (1 + exp(-0.00368208 * cp)) - 1). */
     fun winPctWhite(whiteCp: Int): Double {
         val cp = whiteCp.coerceIn(-20_000, 20_000)
@@ -160,6 +168,7 @@ object AnalysisLogic {
         playedUci: String,
         evalBefore: WhiteEval,
         evalAfter: WhiteEval,
+        isSacrifice: Boolean = false,
     ): MoveScore {
         val beforeWhite = evalBefore.winPct()
         val afterWhite = evalAfter.winPct()
@@ -173,15 +182,50 @@ object AnalysisLogic {
         }
         val critical = playedBest && secondMoverWin != null &&
             beforeMover - secondMoverWin >= CRITICAL_ALTERNATIVE_DROP
+        val brilliant = playedBest && isSacrifice &&
+            afterMover >= BRILLIANT_MIN_WIN_PCT
         return MoveScore(
             playedBest = playedBest,
-            label = labelFor(drop, playedBest),
+            label = if (brilliant) MoveLabel.BRILLIANT else labelFor(drop, playedBest),
             winDrop = drop,
             accuracy = accuracyForDrop(drop),
             winBeforeMover = beforeMover,
             winAfterMover = afterMover,
             critical = critical,
         )
+    }
+
+    private fun pieceValue(piece: Char): Int = when (piece.uppercaseChar()) {
+        'Q' -> 9
+        'R' -> 5
+        'B', 'N' -> 3
+        'P' -> 1
+        else -> 0
+    }
+
+    /**
+     * True when [uci] moves a non-pawn piece to a square where the opponent can
+     * immediately capture it, and that piece is worth more than whatever it
+     * captured on the destination square (0 for a quiet move).
+     */
+    fun isSacrifice(
+        boardBefore: ChessBoard,
+        boardAfter: ChessBoard,
+        uci: String,
+    ): Boolean {
+        if (uci.length < 4) return false
+        val from = parseSquare(uci.substring(0, 2)) ?: return false
+        val to = parseSquare(uci.substring(2, 4)) ?: return false
+        val moved = boardBefore.pieceAt(from)
+        if (moved == '.' || moved.uppercaseChar() == 'K' || moved.uppercaseChar() == 'P') {
+            return false
+        }
+        val captured = boardBefore.pieceAt(to)
+        val capturedValue = if (captured == '.') 0 else pieceValue(captured)
+        if (pieceValue(moved) <= capturedValue) return false
+        // After the move it is the opponent's turn, so any legal move to `to`
+        // captures the piece that just moved there.
+        return boardAfter.legalMoves().any { it.to == to }
     }
 
     fun bestMoveSan(board: ChessBoard, uci: String?): String? {

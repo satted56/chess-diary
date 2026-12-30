@@ -199,6 +199,7 @@ class AnalysisLogicTest {
 
         val white = AnalysisLogic.summaryFor(result, SIDE_WHITE)
         assertEquals(1, white.labelCounts[MoveLabel.BOOK])
+        assertEquals(0, white.labelCounts[MoveLabel.BRILLIANT])
         assertEquals(0, white.labelCounts[MoveLabel.BEST])
         assertEquals(0, white.labelCounts[MoveLabel.GOOD])
         assertEquals(1, white.labelCounts[MoveLabel.INACCURACY])
@@ -230,6 +231,93 @@ class AnalysisLogicTest {
         assertEquals(55.0, black.phases.endgame.accuracy!!, 1e-9)
         assertEquals(0, black.phases.endgame.mistakes)
         assertEquals(1, black.phases.endgame.blunders)
+    }
+
+    @Test
+    fun brilliantMoveRequiresBestSoundSacrifice() {
+        val before = WhiteEval(
+            cp = 0,
+            mate = null,
+            bestMoveUci = "f3h4",
+            depth = 12,
+            secondWinPct = 45.0,
+        )
+        val after = WhiteEval(cp = 100, mate = null, bestMoveUci = "g5h4", depth = 12)
+        val brilliant = AnalysisLogic.assessMove(
+            side = SIDE_WHITE,
+            playedUci = "f3h4",
+            evalBefore = before,
+            evalAfter = after,
+            isSacrifice = true,
+        )
+        assertEquals(MoveLabel.BRILLIANT, brilliant.label)
+        assertTrue(brilliant.playedBest)
+        assertTrue(brilliant.critical)
+        assertEquals(0.0, brilliant.winDrop, 1e-9)
+
+        // Same best move without a sacrifice is only Best.
+        val quiet = AnalysisLogic.assessMove(SIDE_WHITE, "f3h4", before, after, isSacrifice = false)
+        assertEquals(MoveLabel.BEST, quiet.label)
+
+        // A sacrifice that leaves the mover losing is not brilliant.
+        val losingAfter = WhiteEval(cp = -800, mate = null, bestMoveUci = "g5h4", depth = 12)
+        val losing = AnalysisLogic.assessMove(SIDE_WHITE, "f3h4", before, losingAfter, isSacrifice = true)
+        assertEquals(MoveLabel.BEST, losing.label)
+
+        // A sacrifice that is not the engine's best move is not brilliant.
+        val notBest = AnalysisLogic.assessMove(SIDE_WHITE, "f3g5", before, after, isSacrifice = true)
+        assertTrue(notBest.label != MoveLabel.BRILLIANT)
+    }
+
+    @Test
+    fun sacrificeDetectorFindsMaterialOffersAndIgnoresEqualTrades() {
+        val knightSacrificeBefore = ChessBoard.fromFen("4k3/8/8/6p1/8/5N2/8/4K3 w - - 0 1")
+        val knightMove = knightSacrificeBefore.legalMoves().first { it.uci() == "f3h4" }
+        val knightSacrificeAfter = knightSacrificeBefore.applyMove(knightMove)
+        assertTrue(AnalysisLogic.isSacrifice(knightSacrificeBefore, knightSacrificeAfter, "f3h4"))
+
+        val quietMove = knightSacrificeBefore.legalMoves().first { it.uci() == "f3e5" }
+        val quietAfter = knightSacrificeBefore.applyMove(quietMove)
+        assertTrue(!AnalysisLogic.isSacrifice(knightSacrificeBefore, quietAfter, "f3e5"))
+
+        val queenSacrificeBefore = ChessBoard.fromFen("4k3/3p4/8/8/8/8/8/3QK3 w - - 0 1")
+        val queenMove = queenSacrificeBefore.legalMoves().first { it.uci() == "d1d7" }
+        val queenSacrificeAfter = queenSacrificeBefore.applyMove(queenMove)
+        assertTrue(AnalysisLogic.isSacrifice(queenSacrificeBefore, queenSacrificeAfter, "d1d7"))
+
+        val rookTradeBefore = ChessBoard.fromFen("rr2k3/8/8/8/8/8/8/R3K3 w - - 0 1")
+        val rookMove = rookTradeBefore.legalMoves().first { it.uci() == "a1a8" }
+        val rookTradeAfter = rookTradeBefore.applyMove(rookMove)
+        assertTrue(!AnalysisLogic.isSacrifice(rookTradeBefore, rookTradeAfter, "a1a8"))
+    }
+
+    @Test
+    fun summaryCountsBrilliantMoves() {
+        val result = AnalysisResult(
+            id = "brilliant",
+            source = "PGN",
+            title = "Brilliant",
+            whiteName = "White",
+            blackName = "Black",
+            result = "*",
+            playedAt = 0,
+            pgn = "",
+            perspective = SIDE_WHITE,
+            depth = 12,
+            frames = listOf(
+                ReviewFrame(0, ChessBoard.START_FEN, null, "0.00", 50.0, null),
+                ReviewFrame(1, ChessBoard.START_FEN, null, "+1.00", 59.0, null),
+            ),
+            moves = listOf(
+                move(1, 1, SIDE_WHITE, "Nh4", MoveLabel.BRILLIANT, 100.0, 0.0).copy(uci = "f3h4"),
+                move(2, 1, SIDE_BLACK, "gxh4", MoveLabel.BLUNDER, 20.0, 30.0),
+            ),
+            createdAt = 0,
+        )
+        val white = AnalysisLogic.summaryFor(result, SIDE_WHITE)
+        assertEquals(1, white.labelCounts[MoveLabel.BRILLIANT])
+        assertEquals(0, white.labelCounts[MoveLabel.BEST])
+        assertEquals(1, white.phases.middlegame.moves)
     }
 
     @Test

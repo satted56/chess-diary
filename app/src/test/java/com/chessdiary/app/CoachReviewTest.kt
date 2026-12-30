@@ -19,10 +19,10 @@ class CoachReviewTest {
     @Test
     fun labelSetMatchesCoachReviewModel() {
         assertEquals(
-            listOf("Book", "Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder"),
+            listOf("Book", "Brilliant", "Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder"),
             MoveLabel.ALL,
         )
-        assertEquals(MoveLabel.BEST, MoveLabel.normalize("Brilliant"))
+        assertEquals(MoveLabel.BRILLIANT, MoveLabel.normalize("Brilliant"))
         assertEquals(MoveLabel.BEST, MoveLabel.normalize("Great"))
         assertEquals(MoveLabel.MISTAKE, MoveLabel.normalize("Miss"))
         assertEquals(MoveLabel.BOOK, MoveLabel.normalize("Book"))
@@ -76,6 +76,33 @@ class CoachReviewTest {
         assertTrue(explanation.short.contains("King's Pawn Game"))
         assertTrue(explanation.long.contains("King's Pawn Game"))
         assertEquals(listOf("e4", "e5", "Nf3"), explanation.engineLine)
+    }
+
+    @Test
+    fun moveExplainerAnnouncesBrilliantMoves() {
+        val move = MoveAnalysis(
+            ply = 1,
+            moveNumber = 1,
+            side = SIDE_WHITE,
+            san = "Nh4",
+            uci = "f3h4",
+            label = MoveLabel.BRILLIANT,
+            accuracy = 100.0,
+            winDrop = 0.0,
+            winWhiteBefore = 50.0,
+            winWhiteAfter = 59.0,
+            evalText = "+1.00",
+        )
+        val explanation = MoveExplainer.explain(
+            move = move,
+            openingName = null,
+            bestSan = "Nh4",
+            bestLineSan = listOf("Nh4"),
+            beforeBoard = null,
+            afterBoard = null,
+        )
+        assertEquals("Nh4 is a brilliant move", explanation.title)
+        assertTrue(explanation.short.contains("sacrifice", ignoreCase = true))
     }
 
     @Test

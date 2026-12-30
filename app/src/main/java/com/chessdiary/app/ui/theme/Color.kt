@@ -38,6 +38,7 @@ val EvalBarDark = Color(0xFF44443F)
 
 // Semantic move-label colors (coach review palette).
 val LabelBook = Color(0xFF7A5C2E)
+val LabelBrilliant = Color(0xFF168F8A)
 val LabelBest = Color(0xFF5C8A28)
 val LabelExcellent = Color(0xFF3F8A4C)
 val LabelGood = Color(0xFF4A7FB5)
@@ -46,6 +47,7 @@ val LabelMistake = Color(0xFFC7601F)
 val LabelBlunder = Color(0xFFD13A2B)
 
 val LabelBookDark = Color(0xFFD8B268)
+val LabelBrilliantDark = Color(0xFF56DED4)
 val LabelBestDark = Color(0xFF9BD36A)
 val LabelExcellentDark = Color(0xFF7FD08F)
 val LabelGoodDark = Color(0xFF7FB2E5)
@@ -55,6 +57,7 @@ val LabelBlunderDark = Color(0xFFFA6151)
 
 // Brighter highlight / badge colours used on the board.
 val HighlightBook = Color(0xFFB88A3E)
+val HighlightBrilliant = Color(0xFF26C2A3)
 val HighlightBest = Color(0xFF81B64C)
 val HighlightExcellent = Color(0xFF4CAF63)
 val HighlightGood = Color(0xFF5C9EE6)
